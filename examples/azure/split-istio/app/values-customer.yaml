@@ -38,6 +38,7 @@ global:
     apiKeyVaultEntry: llm-api-key     # the name of the vault entry, not the key
     # Embeddings use the deployment text-embedding-3-large on the same resource.
     # embeddingModel: azure-openai:<deployment>   # another deployment, 1024 dimensions
+    # embeddingDeploymentModel: text-embedding-3-large   # the model that deployment serves, when its name is another
     # To send model calls through an LLM gateway you run, such as Portkey, see
     # "Optional: an LLM gateway" in autoheal-byoc-infra's docs/getting-started.md.
     # With the gateway on, endpoint and apiKeyVaultEntry are not read.

@@ -137,7 +137,7 @@ az account set --subscription "<subscription-id>"   # az account show --query id
 Copy `examples/azure` from a released tag into a repository you own:
 
 ```bash
-git clone --branch v5.0.2 https://github.com/autohealai/autoheal-byoc-infra.git
+git clone --branch v5.0.3 https://github.com/autohealai/autoheal-byoc-infra.git
 mkdir acme-autoheal && cp -r autoheal-byoc-infra/examples/azure/. acme-autoheal/
 cd acme-autoheal
 ```
@@ -248,7 +248,10 @@ endpoint, ending in `/openai/v1/`, such as
 ends in `/anthropic/`. The same resource also needs an embedding deployment
 named `text-embedding-3-large`, which Autoheal uses to find related
 investigations. To use another deployment, set `global.llm.embeddingModel` to
-`azure-openai:<deployment>`; it must return 1024 dimensions. Then:
+`azure-openai:<deployment>`; it must return 1024 dimensions. When that
+deployment is not named `text-embedding-3-large` or `text-embedding-3-small`,
+also set `global.llm.embeddingDeploymentModel` to the model it serves, such as
+`text-embedding-3-large`, so LLM budgets can price each embedding. Then:
 
 ```bash
 cd ../app
@@ -279,8 +282,8 @@ kubectl get pods -n autoheal
 By default agents-py calls the LLM provider named in `global.llm` directly.
 With an LLM gateway, such as Portkey, LiteLLM, OpenRouter or Helicone, agents-py
 sends every model and embeddings call to the gateway instead, and the gateway
-calls the provider. Use one to keep the provider keys, routing, retries,
-fallbacks, budgets and request logs in one place.
+calls the provider. Use one to keep the provider keys, routing and request logs
+in one place.
 
 You need:
 
@@ -369,13 +372,19 @@ global:
   must route it to a model that returns 1024 dimensions; the config above sends
   it to Azure OpenAI. agents-py sends an embedding model through the gateway
   only when it starts with `azure-openai:`, so the chart refuses any other.
+  When that name is not `text-embedding-3-large` or `text-embedding-3-small`,
+  also set `global.llm.embeddingDeploymentModel` to the model the gateway
+  routes it to.
 - Do not set the vault entry names. When `TF_VAR_llm_gateway_extra_headers` is
   set, the infra folder's `autoheal_values` already sets `extraHeadersVaultEntry`,
   and an empty `apiKeyVaultEntry` when `TF_VAR_llm_gateway_api_key` is not set.
 
 **3. Apply `prod/app` again.** Only the agents-py pods restart. With the gateway
-on, agents-py does not retry model calls itself, so set retries, fallbacks and
-timeouts in the gateway.
+on, agents-py does not retry model calls itself. Set the gateway to make one
+provider attempt per request, with no retries and no fallback to another model:
+LLM budgets charge each request once, at the price of the model agents-py asked
+for. Set only timeouts in the gateway. Routing that picks one model per
+request, like the config above, is one attempt.
 
 **4. Check it.** Start a chat in Autoheal, then look for the calls in the
 agents-py logs. Each line should name the gateway address, not the provider:
@@ -426,7 +435,7 @@ A first apply takes roughly 30 minutes; EKS and Aurora are the slow parts.
 ### Step 2: Copy the example into your repository
 
 ```bash
-git clone --branch v5.0.2 https://github.com/autohealai/autoheal-byoc-infra.git
+git clone --branch v5.0.3 https://github.com/autohealai/autoheal-byoc-infra.git
 mkdir acme-autoheal && cp -r autoheal-byoc-infra/examples/aws/. acme-autoheal/
 cd acme-autoheal
 ```
@@ -593,6 +602,7 @@ brought vault.
 | `prod/app` stops with "global.llm.gateway.apiKeyVaultEntry is required for gateway kind", or the `autoheal-secrets-sync` Job cannot mount `gateway-api-key` | the gateway kind needs a key and `TF_VAR_llm_gateway_api_key` is not set | set it, any value for Portkey OSS, and apply `prod/infra` again |
 | with Portkey OSS the pods run but every chat fails | the `x-portkey-config` header is missing, so Portkey has no provider to call | set `TF_VAR_llm_gateway_extra_headers`, then apply `prod/infra` and `prod/app` |
 | `prod/app` stops with "global.llm.embeddingModel ... would skip the gateway" | with the gateway on, the embedding model does not start with `azure-openai:` | set `global.llm.embeddingModel` to `azure-openai:<model the gateway routes>` |
+| `prod/app` stops with "global.llm.embeddingDeploymentModel is required" | `global.llm.embeddingModel` is `azure-openai:<deployment>` and the deployment is not named `text-embedding-3-large` or `text-embedding-3-small` | set `global.llm.embeddingDeploymentModel` to the model the deployment serves, such as `text-embedding-3-large` |
 | the agents-py logs say "AZURE_OPENAI_BASE_URL must target the Azure OpenAI v1 GA API" | `global.llm.endpoint` does not end in `/openai/v1/` | add `/openai/v1/` to the endpoint and apply `prod/app` again |
 | AWS: `terragrunt init` fails with `NoSuchBucket` or `AccessDenied` | the state bucket does not exist, its name or region does not match `root.hcl`, or you cannot read it | run Step 3 of the AWS steps |
 | AWS: `init` rejects `use_lockfile` | Terraform or OpenTofu older than 1.10 | upgrade, or replace `use_lockfile` with a `dynamodb_table` in `root.hcl` |

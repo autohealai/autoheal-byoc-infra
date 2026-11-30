@@ -6,6 +6,35 @@ All notable changes to this repo are documented here. Format follows
 
 ## [Unreleased]
 
+## [5.0.3] - 2026-11-30
+
+Docs and examples only. The modules and compositions are the same as 5.0.0, so
+an install moving from 5.0.0, 5.0.1 or 5.0.2 plans no changes in the infra and
+cluster units. The examples move to chart 1.0.0-rc.22 (newer service and
+sandbox images, LLM budgets, and a new runner-go image): the app unit plans the
+chart upgrade, and the runner unit an update of the runners to
+`runner-go:chart-1.0.0-rc.22`. On Azure the apply reimages each runner VM, and
+on AWS it starts an instance refresh, so a sandbox running on a runner at that
+time fails.
+
+With chart 1.0.0-rc.22, LLM budgets price each model call and each embedding:
+
+- When `global.llm.embeddingModel` is `azure-openai:<deployment>` and the
+  deployment is not named `text-embedding-3-large` or `text-embedding-3-small`,
+  set `global.llm.embeddingDeploymentModel` to the model the deployment serves.
+  The chart refuses the install without it.
+- With an LLM gateway on, set the gateway to make one provider attempt per
+  request, with no retries and no fallback to another model, and set only
+  timeouts there.
+
+### Changed
+- `README.md`, `docs` and `examples`: infra 5.0.3 and chart 1.0.0-rc.22.
+- `docs/getting-started.md`: `global.llm.embeddingDeploymentModel` for an
+  embedding deployment with another name, one provider attempt per request
+  with an LLM gateway, and a troubleshooting row for the new chart check.
+- Azure `examples/azure/*/app/values-customer.yaml`: a commented
+  `embeddingDeploymentModel` line under `embeddingModel`.
+
 ## [5.0.2] - 2026-11-25
 
 Docs and examples only. The modules and compositions are the same as 5.0.0, so

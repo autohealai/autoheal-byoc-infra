@@ -30,6 +30,7 @@ One file per building block.
 | `secrets.tf` | Every secret the chart reads, generated or passed in, written to the vault. |
 | `private-endpoints.tf` | Private endpoints for both vaults, storage and Redis, and the privatelink zones. |
 | `dns.tf` | A records for the three hostnames in your existing zone. |
+| `observability.tf` | With `observability.enabled`: the Log Analytics workspace, Application Insights resource and Azure Monitor workspace the chart's collector writes to, and the collector identity. Brought: `existing_log_analytics_workspace_id`, `existing_monitor_workspace_id`. |
 | `validation.tf` | Plan-time checks with plain messages. |
 | `autoheal-values.tf` | The `autoheal_values` hand-off to the chart. |
 | `moved.tf` | State moves from the v1 compositions. |
@@ -177,7 +178,46 @@ grants and run it again.
 | Key Vault Secrets Officer on the install vault, for the deployer | Vault we create. On a brought vault it is made when `create_role_assignments = true`, and not listed otherwise: the vault owner gives you write access. |
 | Network Contributor on the VNet or AKS subnet, for the cluster identity, which creates the internal load balancers on the reserved addresses | Cluster we create |
 | Azure Kubernetes Service RBAC Cluster Admin on the cluster, for the deployer | Cluster we create |
+| Monitoring Metrics Publisher on the Application Insights resource and on the Azure Monitor workspace's default data collection rule, for the collector identity | With `observability.enabled` |
 | AcrPull on the registry, for the kubelet | With a registry, for a cluster we create. For a brought cluster the kubelet identity is not read, so the grant is in `required_cluster_owner_actions` instead, and never made: the cluster owner usually has it already, and a duplicate grant fails the apply. |
+
+## Observability
+
+Off by default. `observability = { enabled = true }` gives the chart a place to
+send Autoheal's own logs and metrics. Turning it on adds, with the chart, a
+collector DaemonSet that runs as root and reads the node's container logs from
+a hostPath, and a ClusterRole that reads pods and nodes. Check that the
+cluster's admission policies (Azure Policy for AKS, Gatekeeper) allow both
+before you turn it on.
+
+| Resource | Name | Notes |
+|----------|------|-------|
+| Log Analytics workspace | `log-<id>` | Keeps the logs for `observability.log_retention_days` (30 by default). Key access off: people read it with their Entra sign-in. |
+| Application Insights | `appi-<id>` | Workspace-based, on that workspace. Key access off, so only an Entra token can write. |
+| Azure Monitor workspace | `amw-<id>` | Managed Prometheus. Azure creates its default data collection rule and endpoint in a managed resource group (`MA_amw-<id>_<location>_managed`). |
+| Workload identity | `<id>-collector` | Federated to `autoheal-collector-gateway`. Monitoring Metrics Publisher on Application Insights and on the data collection rule, nothing else. |
+
+`existing_log_analytics_workspace_id` and `existing_monitor_workspace_id` use a
+workspace you already have, in `subscription_id`; we then create none. The
+Application Insights resource is always ours. For a brought Azure Monitor
+workspace the grant is on its default data collection rule, in its managed
+resource group, so the deployer must be able to assign roles there (or list it
+with `create_role_assignments = false`). Setting either input while
+`observability.enabled` is false stops the plan.
+
+The collector gateway sends to `*.in.applicationinsights.azure.com` and to the
+data collection endpoint, `*.metrics.ingest.monitor.azure.com`, over the public
+Azure Monitor endpoints. A cluster whose egress goes through a firewall must
+allow both. Private ingestion through an Azure Monitor Private Link Scope is not
+set up.
+
+`autoheal_values` passes `global.infra.observability` (the Application Insights
+connection string and the Prometheus remote write URL) and
+`global.infra.identities.collector` to the chart, which turns its collector on
+when it finds them. The connection string is not a secret: with key access off
+it lets no one write without an Entra token. For a brought cluster the
+`federation` output also lists the collector identity, so
+`compositions/azure-cluster` federates it.
 
 ## Vault entries
 
@@ -250,7 +290,7 @@ registry the chart pulls from `public.ecr.aws/e4h3h0d9`.
 | `autoheal_values` | The chart's infra values (below). Pass to `compositions/app` as `infra_values`. |
 | `autoheal_values_yaml` | The same as YAML, for a Helm or Flux install. |
 | `cluster` | `cloud`, `name`, `resource_group`, `subscription_id` (the cluster's), `endpoint`, base64 `ca_certificate`. No credential. For a brought cluster `endpoint` and `ca_certificate` are empty: take `cluster` from `compositions/azure-cluster`. |
-| `federation` | Brought cluster only, else null: `subscription_id` and, per workload identity, `identity_id` and the service accounts it trusts. Pass to `compositions/azure-cluster`. |
+| `federation` | Brought cluster only, else null: `subscription_id` and, per workload identity (`collector` too with `observability.enabled`), `identity_id` and the service accounts it trusts. Pass to `compositions/azure-cluster`. |
 | `required_role_assignments` | Grants for an administrator, filled when `create_role_assignments = false`. |
 | `required_dns_records` | Records for a person to create (`name`, `type`, `value`), filled when we do not create them. |
 | `required_cluster_owner_actions` | What the owner of a brought cluster does, as readable lines. Filled when `existing_aks_cluster_id` is set; the network path and DNS lines only for a cluster in another subscription, and the static IP, service endpoint and outbound address lines only on the public path. |
@@ -261,12 +301,14 @@ registry the chart pulls from `public.ecr.aws/e4h3h0d9`.
 `autoheal_values` keys:
 
 ```text
-global.infra.version                          infra contract version, 3.0.0
+global.infra.version                          infra contract version, 3.1.0
 global.infra.cloud                            azure
 global.infra.hosts.{app,auth,authApp}
 global.infra.keyVault.{name,tenantId}
 global.infra.runtimeSecrets.{kind,vaultURL}   azurekeyvault, the runtime vault URI with a trailing slash
 global.infra.identities.{secrets,apiServer,agentsWorker}   client IDs
+global.infra.identities.collector             client ID, observability.enabled only
+global.infra.observability.{applicationInsightsConnectionString,prometheusRemoteWriteUrl}   observability.enabled only
 global.infra.database.{host,port,adminUser,adminPasswordVaultEntry}
 global.infra.redis.{host,port}                when there is Redis
 global.infra.objectStore.{kind,account,container}
@@ -289,6 +331,23 @@ zitadel.imageRegistry                                      copy of the login ser
 
 Only `runner_token` and `runner_callback_token` hold a secret, and both are
 marked sensitive.
+
+## Turning on observability
+
+`global.infra.observability` and `global.infra.identities.collector` (contract
+3.1.0) need a chart that knows them; the CHANGELOG names the first one. Apply
+in this order:
+
+1. `compositions/app` with that chart, still on the old infra values. The
+   collector stays off.
+2. This composition with `observability = { enabled = true }`. The plan adds
+   the three workspaces, the collector identity and its grants (or lists them,
+   with `create_role_assignments = false`). For a brought cluster, apply
+   `compositions/azure-cluster` next, to federate the collector identity.
+3. `compositions/app` again. The chart starts the collector.
+
+With `observability.enabled` false (the default) the plan changes only
+`global.infra.version` in `autoheal_values`.
 
 ## Upgrading from 4.7.x
 
@@ -340,8 +399,8 @@ terraform init -backend=false
 terraform test
 ```
 
-`tests/` plans each case against mocked providers: `create.tftest.hcl` (case 1
-and each edge mode), `bring.tftest.hcl` (case 2a), `split.tftest.hcl` (case 2b),
+`tests/` plans each case against mocked providers: `create.tftest.hcl` (case 1,
+each edge mode and observability), `bring.tftest.hcl` (case 2a), `split.tftest.hcl` (case 2b),
 `public.tftest.hcl` (case 2c),
 `hybrid.tftest.hcl` (case 3),
 `reachability.tftest.hcl` (network paths to storage and the vaults) and

@@ -35,7 +35,16 @@ module "vpc" {
   flow_logs_kms_key_arn    = local.kms_key_arns.logs
 
   s3_gateway_endpoint_enabled = true
-  interface_endpoints         = var.private_endpoints_enabled ? var.private_endpoint_services : []
+  interface_endpoints         = local.vpc_interface_endpoints
+}
+
+locals {
+  # The collector remote writes metrics to aps-workspaces. CloudWatch Logs
+  # (logs) is in the default list.
+  vpc_interface_endpoints = var.private_endpoints_enabled ? distinct(concat(
+    var.private_endpoint_services,
+    local.observability_enabled ? ["aps-workspaces"] : [],
+  )) : []
 }
 
 data "aws_vpc" "existing" {

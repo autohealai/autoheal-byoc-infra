@@ -6,6 +6,60 @@ All notable changes to this repo are documented here. Format follows
 
 ## [Unreleased]
 
+Observability for Autoheal itself, off by default. With
+`observability = { enabled = true }` the AWS and Azure compositions create
+where the chart's collector sends Autoheal's own logs and metrics, and the
+identity it sends them with, and pass both to the chart. The chart then turns
+its collector on: a gateway Deployment, and a DaemonSet that reads container
+logs from each node as root, with a ClusterRole that reads pods and nodes.
+Check that the cluster's admission policies allow them before you turn it on.
+
+With `observability.enabled` false an install plans one change, the contract
+version in `autoheal_values`, which current charts accept: they check only a
+minimum. To turn it on, upgrade the chart first to one with the collector, then apply the infra,
+then the app again. Older charts refuse the new `global.infra` keys.
+
+### Added
+- `compositions/aws`: `observability` (`enabled`, `log_retention_days`). It
+  creates the CloudWatch log group `/autoheal/<id>` (logs key), an Amazon
+  Managed Service for Prometheus workspace and a `collector` IAM role for
+  `autoheal-collector-gateway` through EKS Pod Identity, allowed to write to
+  that log group and remote write to that workspace. `existing_log_group_name`,
+  `existing_prometheus_workspace_arn` and `existing_collector_role_arn` use
+  ones you have. With `runner_lb_enabled` the runner load balancer gets a 4318
+  listener for the gateway's OTLP/HTTP receiver, and with
+  `private_endpoints_enabled` the VPC gets the `aps-workspaces` endpoint. New
+  `observability` output; `runner_load_balancer.otlp_endpoint`.
+- `compositions/azure`: `observability` (`enabled`, `log_retention_days`). It
+  creates the Log Analytics workspace `log-<id>`, the workspace-based
+  Application Insights resource `appi-<id>` (both with key access off), the
+  Azure Monitor workspace `amw-<id>`, and a `collector` workload identity for
+  `autoheal-collector-gateway` with Monitoring Metrics Publisher on Application
+  Insights and on the monitor workspace's default data collection rule.
+  `existing_log_analytics_workspace_id` and `existing_monitor_workspace_id`
+  use ones you have. With `create_role_assignments = false` the two grants are
+  listed and checked like the others. A brought cluster's `federation` output
+  includes the collector identity.
+
+### Changed
+- `compositions/aws`: `global.infra.version` (the infra contract) is 3.2.0. It
+  adds `global.infra.observability.{logGroup,prometheusRemoteWriteUrl}`,
+  `global.infra.targetGroups.collector` and the `collectorLoadBalancer`
+  suggestion.
+- `compositions/azure`: `global.infra.version` is 3.1.0. It adds
+  `global.infra.observability.{applicationInsightsConnectionString,prometheusRemoteWriteUrl}`
+  and `global.infra.identities.collector`.
+
+### Notes
+- The Prometheus workspace on AWS uses an AWS owned key, not the logs key. On
+  Azure the Log Analytics workspace uses Microsoft managed keys; a customer
+  managed key needs a dedicated Log Analytics cluster, which is not set up.
+- On Azure the gateway sends over the public Azure Monitor endpoints
+  (`*.in.applicationinsights.azure.com`, `*.metrics.ingest.monitor.azure.com`).
+  A firewall on the cluster's egress must allow them. An Azure Monitor Private
+  Link Scope is not set up.
+- Alerts and dashboards are not created yet.
+
 ## [5.0.3] - 2026-11-30
 
 Docs and examples only. The modules and compositions are the same as 5.0.0, so

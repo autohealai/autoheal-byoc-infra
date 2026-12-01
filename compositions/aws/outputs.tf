@@ -27,6 +27,9 @@
 #                              brought
 #   runner_load_balancer       the addresses compositions/aws-runner connects
 #                              to, filled only with runner_lb_enabled
+#   observability              the log group and Prometheus workspace the
+#                              collector writes to, null unless
+#                              observability.enabled
 #   runner_callback_secret     where compositions/aws-runner reads the runner
 #                              callback key: its secret ARN and KMS key
 #   runner_callback_token      the runner callback key itself
@@ -105,8 +108,19 @@ output "network" {
 }
 
 output "runner_load_balancer" {
-  description = "The internal runner load balancer, for compositions/aws-runner: dns_name, temporal_address (its temporal_address input), tool_response_url (its tool_response_url input) and security_group_id. null unless runner_lb_enabled."
+  description = "The internal runner load balancer, for compositions/aws-runner: dns_name, temporal_address (its temporal_address input), tool_response_url (its tool_response_url input), otlp_endpoint (where a runner sends logs and metrics over OTLP/HTTP; empty unless observability.enabled) and security_group_id. null unless runner_lb_enabled."
   value       = local.runner_lb
+}
+
+output "observability" {
+  description = "Where the chart's collector writes Autoheal's own logs and metrics: log_group_name, log_group_arn, prometheus_workspace_arn, prometheus_query_url (for Grafana or awscurl) and collector_role_arn. null unless observability.enabled."
+  value = local.observability_enabled ? {
+    log_group_name           = local.log_group_name
+    log_group_arn            = local.log_group_arn
+    prometheus_workspace_arn = local.prometheus_workspace_arn
+    prometheus_query_url     = "${trimsuffix(local.prometheus_endpoint, "/")}/api/v1/query"
+    collector_role_arn       = one(module.collector_identity[*].role_arn)
+  } : null
 }
 
 output "runner_callback_secret" {

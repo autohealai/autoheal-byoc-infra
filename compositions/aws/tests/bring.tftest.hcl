@@ -730,3 +730,54 @@ run "postgres_password_missing" {
 
   expect_failures = [terraform_data.validate_inputs]
 }
+
+run "brought_observability" {
+  command = plan
+
+  variables {
+    observability                     = { enabled = true }
+    existing_log_group_name           = "/acme/autoheal"
+    existing_prometheus_workspace_arn = "arn:aws:aps:us-west-2:123456789012:workspace/ws-fedcba98-7654-3210-fedc-ba9876543210"
+    existing_collector_role_arn       = "arn:aws:iam::123456789012:role/central-autoheal-collector"
+  }
+
+  override_data {
+    target = data.aws_cloudwatch_log_group.existing
+    values = { arn = "arn:aws:logs:us-west-2:123456789012:log-group:/acme/autoheal" }
+  }
+
+  override_data {
+    target = data.aws_prometheus_workspace.existing
+    values = { arn = "arn:aws:aps:us-west-2:123456789012:workspace/ws-fedcba98-7654-3210-fedc-ba9876543210", prometheus_endpoint = "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-fedcba98-7654-3210-fedc-ba9876543210/" }
+  }
+
+  assert {
+    condition = (
+      length(aws_cloudwatch_log_group.autoheal) == 0 &&
+      length(aws_prometheus_workspace.this) == 0 &&
+      module.collector_identity[0].role_arn == "arn:aws:iam::123456789012:role/central-autoheal-collector"
+    )
+    error_message = "A brought log group, workspace and collector role should be used, not created."
+  }
+
+  assert {
+    condition = output.autoheal_values.global.infra.observability == {
+      logGroup                 = "/acme/autoheal"
+      prometheusRemoteWriteUrl = "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-fedcba98-7654-3210-fedc-ba9876543210/api/v1/remote_write"
+    }
+    error_message = "global.infra.observability should name the brought log group and workspace, with one slash before api."
+  }
+
+  assert {
+    condition     = output.observability.prometheus_query_url == "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-fedcba98-7654-3210-fedc-ba9876543210/api/v1/query"
+    error_message = "The observability output should give the workspace's query URL."
+  }
+
+  assert {
+    condition = (
+      contains(keys(output.required_role_policies), "collector") &&
+      tolist(output.required_role_policies.collector.service_accounts) == tolist(["autoheal/autoheal-collector-gateway"])
+    )
+    error_message = "required_role_policies should describe the collector role's policy for the brought role."
+  }
+}

@@ -68,6 +68,12 @@ mock_provider "aws" {
   mock_resource "aws_lb_target_group" {
     defaults = { arn = "arn:aws:elasticloadbalancing:us-west-2:123456789012:targetgroup/acme-prod-autoheal-edge/0123456789abcdef" }
   }
+  mock_resource "aws_prometheus_workspace" {
+    defaults = {
+      arn                 = "arn:aws:aps:us-west-2:123456789012:workspace/ws-01234567-89ab-cdef-0123-456789abcdef"
+      prometheus_endpoint = "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-01234567-89ab-cdef-0123-456789abcdef/"
+    }
+  }
 }
 
 mock_provider "random" {
@@ -91,7 +97,7 @@ run "everything_created" {
 
   assert {
     condition = (
-      output.autoheal_values.global.infra.version == "3.1.0" &&
+      output.autoheal_values.global.infra.version == "3.2.0" &&
       output.autoheal_values.global.infra.cloud == "aws" &&
       output.autoheal_values.global.infra.region == "us-west-2"
     )
@@ -714,5 +720,119 @@ run "edge_lb_tags_on_the_load_balancer_only" {
       alltrue([for tg in aws_lb_target_group.this : !contains(keys(tg.tags), "acme:elb:cname") && tg.tags["team"] == "platform"])
     )
     error_message = "lb_tags should go on the load balancer only, not on its security group or target groups."
+  }
+}
+
+run "observability_off_by_default" {
+  command = plan
+
+  variables {
+    runner_lb_enabled = true
+  }
+
+  assert {
+    condition = (
+      length(aws_cloudwatch_log_group.autoheal) == 0 &&
+      length(aws_prometheus_workspace.this) == 0 &&
+      length(module.collector_identity) == 0 &&
+      !contains(keys(output.autoheal_values.global.infra), "observability") &&
+      !contains(keys(output.autoheal_values), "collectorLoadBalancer") &&
+      !contains(keys(output.autoheal_values.global.infra.targetGroups), "collector") &&
+      output.observability == null &&
+      output.runner_load_balancer.otlp_endpoint == ""
+    )
+    error_message = "Without observability.enabled nothing for the collector should be created or passed to the chart."
+  }
+
+  assert {
+    condition     = output.autoheal_values.global.infra.version == "3.2.0"
+    error_message = "The contract version does not depend on observability."
+  }
+}
+
+run "observability_created" {
+  command = plan
+
+  variables {
+    observability     = { enabled = true, log_retention_days = 90 }
+    runner_lb_enabled = true
+  }
+
+  # Attributes of resources created in this plan (the workspace endpoint, the
+  # load balancer's DNS name) are known only after apply on Terraform, so these
+  # asserts leave them out. bring.tftest.hcl checks the remote write URL.
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.autoheal[0].name == "/autoheal/acme-prod-autoheal" &&
+      aws_cloudwatch_log_group.autoheal[0].retention_in_days == 90 &&
+      aws_prometheus_workspace.this[0].alias == "acme-prod-autoheal"
+    )
+    error_message = "observability.enabled should create the log group and the Prometheus workspace."
+  }
+
+  assert {
+    condition = (
+      keys(output.autoheal_values.global.infra.observability) == ["logGroup", "prometheusRemoteWriteUrl"] &&
+      output.autoheal_values.global.infra.observability.logGroup == "/autoheal/acme-prod-autoheal"
+    )
+    error_message = "global.infra.observability should name the log group and the remote write URL."
+  }
+
+  assert {
+    condition = (
+      length(module.collector_identity) == 1 &&
+      contains([for b in local.role_bindings : "${b.ns}/${b.sa}"], "autoheal/autoheal-collector-gateway") &&
+      contains(keys(local.workload_inline_policies), "collector")
+    )
+    error_message = "The collector gateway should get its own Pod Identity role."
+  }
+
+  assert {
+    condition = (
+      contains(keys(output.autoheal_values.global.infra.targetGroups), "collector") &&
+      output.autoheal_values.collectorLoadBalancer.enabled &&
+      local.runner_lb_ports.collector == 4318 &&
+      local.runner_lb_ports_text == "4318, 7233 and 8083"
+    )
+    error_message = "The runner load balancer should get a 4318 listener for the collector gateway."
+  }
+
+  assert {
+    condition = (
+      output.observability.log_group_name == "/autoheal/acme-prod-autoheal" &&
+      keys(output.observability) == ["collector_role_arn", "log_group_arn", "log_group_name", "prometheus_query_url", "prometheus_workspace_arn"]
+    )
+    error_message = "The observability output should name the log group and the workspace."
+  }
+}
+
+run "observability_without_runner_load_balancer" {
+  command = plan
+
+  variables {
+    observability = { enabled = true }
+  }
+
+  assert {
+    condition = (
+      length(aws_prometheus_workspace.this) == 1 &&
+      !contains(keys(output.autoheal_values), "collectorLoadBalancer") &&
+      output.runner_load_balancer == null
+    )
+    error_message = "Without the runner load balancer the chart should not be asked for a collector load balancer."
+  }
+}
+
+run "observability_private_endpoints" {
+  command = plan
+
+  variables {
+    observability             = { enabled = true }
+    private_endpoints_enabled = true
+  }
+
+  assert {
+    condition     = contains(local.vpc_interface_endpoints, "aps-workspaces") && contains(local.vpc_interface_endpoints, "logs")
+    error_message = "Private endpoints should include aps-workspaces for the collector's remote write."
   }
 }

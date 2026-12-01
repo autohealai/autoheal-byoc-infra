@@ -35,6 +35,10 @@ resource "terraform_data" "validate_inputs" {
       error_message = "existing_redis_arn is set but redis_enabled is false. Set redis_enabled = true to use the brought Redis, or clear existing_redis_arn."
     }
     precondition {
+      condition     = local.observability_enabled || (var.existing_log_group_name == "" && var.existing_prometheus_workspace_arn == "" && var.existing_collector_role_arn == "")
+      error_message = "existing_log_group_name, existing_prometheus_workspace_arn or existing_collector_role_arn is set but observability.enabled is false. Set observability = { enabled = true } to use them, or clear them."
+    }
+    precondition {
       condition = (
         !startswith("${local.runtime_secrets_prefix}/", local.secrets_prefix) &&
         !startswith(local.secrets_prefix, "${local.runtime_secrets_prefix}/")
@@ -119,7 +123,15 @@ resource "terraform_data" "validate_arns" {
     }
     precondition {
       condition     = alltrue([for arn in values(local.brought_role_arns) : split(":", arn)[4] == var.account_id])
-      error_message = "Every brought workload role (existing_secrets_role_arn, existing_api_server_role_arn, existing_agents_worker_role_arn) must be in account ${var.account_id}. A Pod Identity association binds only a role in the cluster's account."
+      error_message = "Every brought workload role (existing_secrets_role_arn, existing_api_server_role_arn, existing_agents_worker_role_arn, existing_collector_role_arn) must be in account ${var.account_id}. A Pod Identity association binds only a role in the cluster's account."
+    }
+    precondition {
+      # A conditional, not ||: Terraform evaluates both sides of ||.
+      condition = var.existing_prometheus_workspace_arn == "" ? true : (
+        split(":", var.existing_prometheus_workspace_arn)[3] == var.region &&
+        split(":", var.existing_prometheus_workspace_arn)[4] == var.account_id
+      )
+      error_message = "existing_prometheus_workspace_arn must be in region ${var.region} and account ${var.account_id}. The collector role is granted remote write on that workspace and the composition reads it with this account's credentials."
     }
   }
 }

@@ -11,6 +11,17 @@
 resource "terraform_data" "validate_inputs" {
   lifecycle {
     precondition {
+      condition     = local.observability_enabled || (var.existing_log_analytics_workspace_id == "" && var.existing_monitor_workspace_id == "")
+      error_message = "existing_log_analytics_workspace_id or existing_monitor_workspace_id is set but observability.enabled is false. Set observability = { enabled = true } to use them, or clear them."
+    }
+    precondition {
+      condition = alltrue([
+        for id in [var.existing_log_analytics_workspace_id, var.existing_monitor_workspace_id] :
+        id == "" || lower(try(split("/", id)[2], "")) == lower(var.subscription_id)
+      ])
+      error_message = "existing_log_analytics_workspace_id and existing_monitor_workspace_id must be in subscription_id (${var.subscription_id}). This composition reads them, and grants on the monitor workspace's data collection rule, with that subscription."
+    }
+    precondition {
       condition     = local.create_cluster || !local.create_network
       error_message = "existing_aks_cluster_id is set but existing_network is not. A brought cluster already sits in a network: set existing_network to its AKS subnet."
     }

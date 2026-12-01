@@ -22,17 +22,26 @@
 #                  suggestions, only with runner_lb_enabled: the chart binds
 #                  the Temporal frontend and api-server-go's internal listener
 #                  to the runner load balancer's target groups.
+#   collectorLoadBalancer
+#                  suggestion, only with runner_lb_enabled and
+#                  observability.enabled: the chart binds the collector gateway
+#                  to the runner load balancer's 4318 target group.
+#
+# global.infra.observability holds the log group and the Prometheus remote
+# write URL, only with observability.enabled. The chart turns its collector on
+# when it finds them (observability.tf).
 #
 # AWS has no identities block: the Pod Identity associations bind the chart's
 # service accounts to their roles, so the chart needs no annotation. The chart
 # binds its Services to global.infra.targetGroups: the proxy in loadbalancer
-# mode, and the Temporal frontend and api-server-go with runner_lb_enabled.
+# mode, and the Temporal frontend, api-server-go and the collector gateway with
+# runner_lb_enabled.
 #
 # Bump infra_contract_version when the shape of global.infra changes; the chart
 # refuses a version older than it needs for the cloud.
 
 locals {
-  infra_contract_version = "3.1.0"
+  infra_contract_version = "3.2.0"
 
   autoheal_values = merge({
     global = merge({
@@ -78,6 +87,8 @@ locals {
         { for k, v in { targetGroups = local.target_group_arns } : k => v if local.create_edge_lb || local.create_runner_lb },
         # Redis only when there is one.
         { for k, v in { redis = { host = local.redis_host, port = local.redis_port } } : k => v if local.redis_enabled },
+        # Where the chart's collector sends logs and metrics.
+        { for k, v in { observability = local.observability_values } : k => v if local.observability_enabled },
       )
 
       addons = {
@@ -154,5 +165,8 @@ locals {
       temporalFrontendLoadBalancer = { enabled = true }
       toolResponseLoadBalancer     = { enabled = true }
     } : k => v if local.create_runner_lb },
+    { for k, v in {
+      collectorLoadBalancer = { enabled = true }
+    } : k => v if local.create_runner_lb && local.observability_enabled },
   )
 }

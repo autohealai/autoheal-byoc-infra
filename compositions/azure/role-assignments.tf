@@ -27,6 +27,7 @@ locals {
     acr_pull                      = "7f951dda-4ed3-4680-a7ca-43fe172d538d"
     network_contributor           = "4d97b98b-1d4f-4787-a291-c67834d212e7"
     aks_rbac_cluster_admin        = "b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b"
+    monitoring_metrics_publisher  = "3913510d-42f4-4e42-8a64-420c390055eb"
   }
 
   deployer_object_id = data.azurerm_client_config.current.object_id
@@ -107,6 +108,24 @@ locals {
     # the others when create_role_assignments = false. A brought cluster's
     # kubelet identity is not read, so its grant is in
     # required_cluster_owner_actions instead.
+    # The collector gateway's grants, with observability.enabled
+    # (observability.tf).
+    local.observability_enabled ? {
+      collector-app-insights = {
+        text         = "Monitoring Metrics Publisher on appi-${local.id} for ${module.collector_identity[0].name}"
+        role_guid    = local.role_guids.monitoring_metrics_publisher
+        scope        = azurerm_application_insights.this[0].id
+        principal_id = module.collector_identity[0].principal_id
+        check        = true
+      }
+      collector-dcr = {
+        text         = "Monitoring Metrics Publisher on the default data collection rule of ${local.monitor_workspace_name} for ${module.collector_identity[0].name}"
+        role_guid    = local.role_guids.monitoring_metrics_publisher
+        scope        = local.monitor_dcr_id
+        principal_id = module.collector_identity[0].principal_id
+        check        = true
+      }
+    } : {},
     local.acr_enabled && local.create_cluster ? {
       kubelet-acr = {
         text         = "AcrPull on ${local.acr_name} for the kubelet identity of ${local.cluster_name}"
@@ -119,7 +138,7 @@ locals {
   )
 
   # Display order of required_role_assignments.
-  required_grant_order = ["secrets-kv", "api-server-blob", "api-server-runtime-kv", "agents-worker-blob", "deployer-kv", "cluster-network", "deployer-aks", "kubelet-acr"]
+  required_grant_order = ["secrets-kv", "api-server-blob", "api-server-runtime-kv", "agents-worker-blob", "collector-app-insights", "collector-dcr", "deployer-kv", "cluster-network", "deployer-aks", "kubelet-acr"]
 
   checked_grants = var.create_role_assignments ? {} : {
     for k, g in local.required_grants : k => g if g.check

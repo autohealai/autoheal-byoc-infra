@@ -453,3 +453,50 @@ run "existing_runner_lb_security_group_not_an_id" {
 
   expect_failures = [var.existing_runner_lb_security_group_id]
 }
+
+run "bad_log_retention" {
+  command = plan
+
+  variables {
+    observability = { enabled = true, log_retention_days = 31 }
+  }
+
+  expect_failures = [var.observability]
+}
+
+run "bad_prometheus_workspace_arn" {
+  command = plan
+
+  variables {
+    observability                     = { enabled = true }
+    existing_prometheus_workspace_arn = "arn:aws:aps:us-west-2:123456789012:ws-0123"
+  }
+
+  expect_failures = [var.existing_prometheus_workspace_arn]
+}
+
+run "prometheus_workspace_in_other_region" {
+  command = plan
+
+  variables {
+    observability                     = { enabled = true }
+    existing_prometheus_workspace_arn = "arn:aws:aps:eu-west-1:123456789012:workspace/ws-fedcba98-7654-3210-fedc-ba9876543210"
+  }
+
+  override_data {
+    target = data.aws_prometheus_workspace.existing
+    values = { prometheus_endpoint = "https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-fedcba98-7654-3210-fedc-ba9876543210/" }
+  }
+
+  expect_failures = [terraform_data.validate_arns]
+}
+
+run "observability_brought_while_off" {
+  command = plan
+
+  variables {
+    existing_log_group_name = "/acme/autoheal"
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
+}

@@ -22,7 +22,7 @@
 # refuses a version older than its autoheal.io/min-infra-version.
 
 locals {
-  infra_contract_version = "3.0.0"
+  infra_contract_version = "3.1.0"
 
   # Registry login server, or "" without a registry. Every key built from it is
   # left out when it is "", so the chart's default public registry applies.
@@ -45,11 +45,14 @@ locals {
             kind     = "azurekeyvault"
             vaultURL = local.runtime_key_vault_url
           }
-          identities = {
-            secrets      = module.secrets_identity.client_id
-            apiServer    = module.api_server_identity.client_id
-            agentsWorker = module.agents_worker_identity.client_id
-          }
+          identities = merge(
+            {
+              secrets      = module.secrets_identity.client_id
+              apiServer    = module.api_server_identity.client_id
+              agentsWorker = module.agents_worker_identity.client_id
+            },
+            local.observability_enabled ? { collector = module.collector_identity[0].client_id } : {},
+          )
           database = {
             host                    = local.postgres_host
             port                    = 5432
@@ -63,8 +66,10 @@ locals {
           }
         },
         # Optional keys: Redis only when there is one, the proxy address only in
-        # loadbalancer mode.
+        # loadbalancer mode, the collector's destinations only with
+        # observability.enabled.
         { for k, v in { redis = { host = local.redis_host, port = local.redis_port } } : k => v if local.redis_enabled },
+        local.observability_enabled ? { observability = local.observability_values } : {},
         { for k, v in { edge = { internalIP = local.proxy_ip } } : k => v if var.edge_mode == "loadbalancer" },
       )
 

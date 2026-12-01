@@ -63,10 +63,10 @@ output "required_cluster_owner_actions" {
 }
 
 output "federation" {
-  description = "Brought cluster only, else null: the input of compositions/azure-cluster. subscription_id, where the identities are, and per identity (secrets, api_server, agents_worker) its resource ID and the chart service accounts it trusts. compositions/azure-cluster federates each to the cluster's OIDC issuer. For a cluster we create the federation is made here."
+  description = "Brought cluster only, else null: the input of compositions/azure-cluster. subscription_id, where the identities are, and per identity (secrets, api_server, agents_worker, and collector with observability.enabled) its resource ID and the chart service accounts it trusts. compositions/azure-cluster federates each to the cluster's OIDC issuer. For a cluster we create the federation is made here."
   value = local.create_cluster ? null : {
     subscription_id = var.subscription_id
-    identities = {
+    identities = merge({
       secrets = {
         identity_id      = module.secrets_identity.identity_id
         service_accounts = local.federated_service_accounts.secrets
@@ -79,7 +79,13 @@ output "federation" {
         identity_id      = module.agents_worker_identity.identity_id
         service_accounts = local.federated_service_accounts.agents_worker
       }
-    }
+      },
+      local.observability_enabled ? {
+        collector = {
+          identity_id      = module.collector_identity[0].identity_id
+          service_accounts = local.federated_service_accounts.collector
+        }
+    } : {})
   }
 }
 

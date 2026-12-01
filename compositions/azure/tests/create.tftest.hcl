@@ -65,6 +65,28 @@ mock_provider "azurerm" {
   mock_resource "azurerm_postgresql_flexible_server" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-acme-prod-autoheal/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-acme" }
   }
+  mock_resource "azurerm_log_analytics_workspace" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-acme-prod-autoheal/providers/Microsoft.OperationalInsights/workspaces/log-acme-prod-autoheal" }
+  }
+  mock_resource "azurerm_application_insights" {
+    defaults = {
+      id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-acme-prod-autoheal/providers/Microsoft.Insights/components/appi-acme-prod-autoheal"
+      connection_string = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://centralus-0.in.applicationinsights.azure.com/"
+    }
+  }
+  mock_resource "azurerm_monitor_workspace" {
+    defaults = {
+      id                                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-acme-prod-autoheal/providers/Microsoft.Monitor/accounts/amw-acme-prod-autoheal"
+      default_data_collection_rule_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/MA_amw-acme-prod-autoheal_centralus_managed/providers/Microsoft.Insights/dataCollectionRules/amw-acme-prod-autoheal"
+      default_data_collection_endpoint_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/MA_amw-acme-prod-autoheal_centralus_managed/providers/Microsoft.Insights/dataCollectionEndpoints/amw-acme-prod-autoheal"
+    }
+  }
+  mock_data "azurerm_monitor_data_collection_rule" {
+    defaults = { immutable_id = "dcr-0123456789abcdef0123456789abcdef" }
+  }
+  mock_data "azurerm_monitor_data_collection_endpoint" {
+    defaults = { metrics_ingestion_endpoint = "https://amw-acme-prod-autoheal-abcd.centralus-1.metrics.ingest.monitor.azure.com" }
+  }
 }
 
 mock_provider "random" {}
@@ -156,11 +178,11 @@ run "loadbalancer_defaults" {
   # Contract 3.0.0 dropped global.infra.temporal with the runner.
   assert {
     condition = (
-      output.autoheal_values.global.infra.version == "3.0.0" &&
+      output.autoheal_values.global.infra.version == "3.1.0" &&
       output.autoheal_values.global.infra.cloud == "azure" &&
       !contains(keys(output.autoheal_values.global.infra), "temporal")
     )
-    error_message = "global.infra.version must be 3.0.0 and cloud azure, with no temporal key."
+    error_message = "global.infra.version must be 3.1.0 and cloud azure, with no temporal key."
   }
 
   assert {
@@ -822,4 +844,121 @@ run "bad_edge_exposure" {
   }
 
   expect_failures = [var.edge_exposure]
+}
+
+run "observability_off_by_default" {
+  command = plan
+
+  assert {
+    condition = (
+      length(azurerm_log_analytics_workspace.this) == 0 &&
+      length(azurerm_application_insights.this) == 0 &&
+      length(azurerm_monitor_workspace.this) == 0 &&
+      length(module.collector_identity) == 0 &&
+      !contains(keys(output.autoheal_values.global.infra), "observability") &&
+      !contains(keys(output.autoheal_values.global.infra.identities), "collector")
+    )
+    error_message = "Without observability.enabled nothing for the collector should be created or passed to the chart."
+  }
+}
+
+run "observability_created" {
+  command = plan
+
+  variables {
+    observability = { enabled = true, log_retention_days = 90 }
+  }
+
+  # IDs of resources created in this plan are known only after apply on
+  # Terraform, so the asserts below use names, settings and the identity's
+  # outputs. bring.tftest.hcl checks the remote write URL and the rule scope.
+  override_module {
+    target  = module.collector_identity
+    outputs = { client_id = "c4", principal_id = "13131313-0000-0000-0000-000000000004", identity_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-acme-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-prod-autoheal-collector", name = "acme-prod-autoheal-collector" }
+  }
+
+  assert {
+    condition = (
+      azurerm_log_analytics_workspace.this[0].name == "log-acme-prod-autoheal" &&
+      azurerm_log_analytics_workspace.this[0].retention_in_days == 90 &&
+      !azurerm_log_analytics_workspace.this[0].local_authentication_enabled &&
+      azurerm_application_insights.this[0].name == "appi-acme-prod-autoheal" &&
+      !azurerm_application_insights.this[0].local_authentication_enabled &&
+      azurerm_monitor_workspace.this[0].name == "amw-acme-prod-autoheal"
+    )
+    error_message = "observability.enabled should create the Log Analytics workspace, Application Insights with key access off, and the Azure Monitor workspace."
+  }
+
+  assert {
+    condition     = keys(output.autoheal_values.global.infra.observability) == ["applicationInsightsConnectionString", "prometheusRemoteWriteUrl"]
+    error_message = "global.infra.observability should hold the connection string and the remote write URL."
+  }
+
+  assert {
+    condition = (
+      output.autoheal_values.global.infra.identities.collector == "c4" &&
+      local.federated_service_accounts.collector == [{ namespace = "autoheal", service_account = "autoheal-collector-gateway" }]
+    )
+    error_message = "The collector gateway should get its own workload identity, federated to autoheal-collector-gateway."
+  }
+
+  assert {
+    condition = (
+      azurerm_role_assignment.collector_app_insights[0].role_definition_name == "Monitoring Metrics Publisher" &&
+      azurerm_role_assignment.collector_app_insights[0].principal_id == "13131313-0000-0000-0000-000000000004" &&
+      azurerm_role_assignment.collector_dcr[0].role_definition_name == "Monitoring Metrics Publisher" &&
+      azurerm_role_assignment.collector_dcr[0].principal_id == "13131313-0000-0000-0000-000000000004"
+    )
+    error_message = "The collector identity should be Monitoring Metrics Publisher on Application Insights and on the data collection rule."
+  }
+}
+
+run "bad_log_analytics_retention" {
+  command = plan
+
+  variables {
+    observability = { enabled = true, log_retention_days = 7 }
+  }
+
+  expect_failures = [var.observability]
+}
+
+run "bad_monitor_workspace_id" {
+  command = plan
+
+  variables {
+    observability                 = { enabled = true }
+    existing_monitor_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-obs/providers/Microsoft.OperationalInsights/workspaces/log-obs"
+  }
+
+  expect_failures = [var.existing_monitor_workspace_id]
+}
+
+run "observability_brought_while_off" {
+  command = plan
+
+  variables {
+    existing_monitor_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-obs/providers/Microsoft.Monitor/accounts/amw-obs"
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
+}
+
+run "monitor_workspace_in_other_subscription" {
+  command = plan
+
+  variables {
+    observability                 = { enabled = true }
+    existing_monitor_workspace_id = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/rg-obs/providers/Microsoft.Monitor/accounts/amw-obs"
+  }
+
+  override_data {
+    target = data.azurerm_monitor_workspace.existing
+    values = {
+      default_data_collection_rule_id     = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/MA_amw-obs_centralus_managed/providers/Microsoft.Insights/dataCollectionRules/amw-obs"
+      default_data_collection_endpoint_id = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/MA_amw-obs_centralus_managed/providers/Microsoft.Insights/dataCollectionEndpoints/amw-obs"
+    }
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
 }

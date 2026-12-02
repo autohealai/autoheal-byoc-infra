@@ -738,8 +738,7 @@ run "observability_off_by_default" {
       !contains(keys(output.autoheal_values.global.infra), "observability") &&
       !contains(keys(output.autoheal_values), "collectorLoadBalancer") &&
       !contains(keys(output.autoheal_values.global.infra.targetGroups), "collector") &&
-      output.observability == null &&
-      output.runner_load_balancer.otlp_endpoint == ""
+      output.observability == null
     )
     error_message = "Without observability.enabled nothing for the collector should be created or passed to the chart."
   }
@@ -765,9 +764,10 @@ run "observability_created" {
     condition = (
       aws_cloudwatch_log_group.autoheal[0].name == "/autoheal/acme-prod-autoheal" &&
       aws_cloudwatch_log_group.autoheal[0].retention_in_days == 90 &&
+      aws_cloudwatch_log_group.autoheal[0].deletion_protection_enabled &&
       aws_prometheus_workspace.this[0].alias == "acme-prod-autoheal"
     )
-    error_message = "observability.enabled should create the log group and the Prometheus workspace."
+    error_message = "observability.enabled should create the log group, protected against deletion, and the Prometheus workspace."
   }
 
   assert {
@@ -789,12 +789,11 @@ run "observability_created" {
 
   assert {
     condition = (
-      contains(keys(output.autoheal_values.global.infra.targetGroups), "collector") &&
-      output.autoheal_values.collectorLoadBalancer.enabled &&
-      local.runner_lb_ports.collector == 4318 &&
-      local.runner_lb_ports_text == "4318, 7233 and 8083"
+      !contains(keys(output.autoheal_values.global.infra.targetGroups), "collector") &&
+      !contains(keys(output.autoheal_values), "collectorLoadBalancer") &&
+      keys(local.runner_lb_ports) == ["temporal", "tool_response"]
     )
-    error_message = "The runner load balancer should get a 4318 listener for the collector gateway."
+    error_message = "The runner load balancer should get no collector listener: nothing sends to it yet, and it would take unauthenticated OTLP from the whole VPC."
   }
 
   assert {
@@ -803,6 +802,38 @@ run "observability_created" {
       keys(output.observability) == ["collector_role_arn", "log_group_arn", "log_group_name", "prometheus_query_url", "prometheus_workspace_arn"]
     )
     error_message = "The observability output should name the log group and the workspace."
+  }
+}
+
+run "observability_retention_and_protection_defaults" {
+  command = plan
+
+  variables {
+    observability      = { enabled = true }
+    log_retention_days = 731
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_group.autoheal[0].retention_in_days == 731
+    error_message = "Without observability.log_retention_days the Autoheal log group should keep logs for log_retention_days, like the other log groups."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_group.autoheal[0].deletion_protection_enabled
+    error_message = "The Autoheal log group should be protected against deletion by default."
+  }
+}
+
+run "observability_deletion_protection_off" {
+  command = plan
+
+  variables {
+    observability = { enabled = true, deletion_protection_enabled = false }
+  }
+
+  assert {
+    condition     = !aws_cloudwatch_log_group.autoheal[0].deletion_protection_enabled
+    error_message = "observability.deletion_protection_enabled = false should let the log group be deleted, the first step of turning observability off."
   }
 }
 
@@ -834,5 +865,20 @@ run "observability_private_endpoints" {
   assert {
     condition     = contains(local.vpc_interface_endpoints, "aps-workspaces") && contains(local.vpc_interface_endpoints, "logs")
     error_message = "Private endpoints should include aps-workspaces for the collector's remote write."
+  }
+}
+
+run "observability_private_endpoints_custom_list" {
+  command = plan
+
+  variables {
+    observability             = { enabled = true }
+    private_endpoints_enabled = true
+    private_endpoint_services = ["ecr.api", "ecr.dkr", "sts"]
+  }
+
+  assert {
+    condition     = local.vpc_interface_endpoints == tolist(["ecr.api", "ecr.dkr", "sts", "logs", "aps-workspaces"])
+    error_message = "A custom endpoint list without logs should still get logs and aps-workspaces with observability, or the collector's logs are dropped without NAT."
   }
 }

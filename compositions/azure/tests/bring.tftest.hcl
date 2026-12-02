@@ -663,6 +663,11 @@ run "brought_observability" {
     }
   }
 
+  override_data {
+    target = data.azurerm_log_analytics_workspace.existing
+    values = { retention_in_days = 100 }
+  }
+
   override_module {
     target  = module.collector_identity
     outputs = { client_id = "c4", principal_id = "13131313-0000-0000-0000-000000000004", identity_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-eu-prod-autoheal-collector", name = "acme-eu-prod-autoheal-collector" }
@@ -678,6 +683,11 @@ run "brought_observability" {
   }
 
   assert {
+    condition     = azurerm_application_insights.this[0].retention_in_days == 120
+    error_message = "Application Insights should keep its tables at least as long as the brought workspace (100 days), in a value it takes."
+  }
+
+  assert {
     condition = (
       output.federation.identities.collector.identity_id == "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-eu-prod-autoheal-collector" &&
       output.federation.identities.collector.service_accounts == [{ namespace = "autoheal", service_account = "autoheal-collector-gateway" }] &&
@@ -689,7 +699,7 @@ run "brought_observability" {
   assert {
     condition = (
       contains(output.required_role_assignments, "Monitoring Metrics Publisher on appi-acme-eu-prod-autoheal for acme-eu-prod-autoheal-collector") &&
-      contains(output.required_role_assignments, "Monitoring Metrics Publisher on the default data collection rule of amw-platform-weu for acme-eu-prod-autoheal-collector") &&
+      contains(output.required_role_assignments, "Monitoring Metrics Publisher on /subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-platform-weu_westeurope_managed/providers/Microsoft.Insights/dataCollectionRules/amw-platform-weu (the default data collection rule of amw-platform-weu, in its managed resource group MA_amw-platform-weu_westeurope_managed) for acme-eu-prod-autoheal-collector") &&
       local.checked_grants["collector-dcr"].scope == "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-platform-weu_westeurope_managed/providers/Microsoft.Insights/dataCollectionRules/amw-platform-weu"
     )
     error_message = "With create_role_assignments = false the collector grants should be listed and checked, on the brought workspace's rule."
@@ -699,4 +709,28 @@ run "brought_observability" {
     condition     = output.autoheal_values.global.infra.observability.prometheusRemoteWriteUrl == "https://amw-acme-eu-prod-autoheal-abcd.westeurope-1.metrics.ingest.monitor.azure.com/dataCollectionRules/dcr-0123456789abcdef0123456789abcdef/streams/Microsoft-PrometheusMetrics/api/v1/write?api-version=2023-04-24"
     error_message = "The remote write URL should come from the brought workspace's default rule and endpoint."
   }
+}
+
+run "brought_monitor_workspace_without_default_rule" {
+  command = plan
+
+  variables {
+    observability                 = { enabled = true }
+    existing_monitor_workspace_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-platform-obs/providers/Microsoft.Monitor/accounts/amw-platform-weu"
+  }
+
+  override_data {
+    target = data.azurerm_monitor_workspace.existing
+    values = {
+      default_data_collection_rule_id     = ""
+      default_data_collection_endpoint_id = ""
+    }
+  }
+
+  override_module {
+    target  = module.collector_identity
+    outputs = { client_id = "c4", principal_id = "13131313-0000-0000-0000-000000000004", identity_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-eu-prod-autoheal-collector", name = "acme-eu-prod-autoheal-collector" }
+  }
+
+  expect_failures = [data.azurerm_monitor_workspace.existing]
 }

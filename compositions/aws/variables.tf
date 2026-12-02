@@ -292,7 +292,7 @@ variable "private_endpoints_enabled" {
 variable "private_endpoint_services" {
   type        = list(string)
   default     = ["ecr.api", "ecr.dkr", "sts", "secretsmanager", "kms", "logs", "ssm", "ssmmessages", "ec2messages", "ec2", "eks-auth", "elasticloadbalancing", "bedrock-runtime"]
-  description = "Short service names of the interface endpoints to create when private_endpoints_enabled is true."
+  description = "Short service names of the interface endpoints to create when private_endpoints_enabled is true. With observability.enabled, logs and aps-workspaces are added even if left out here."
 }
 
 # ---------------------------------------------------------------------------
@@ -889,7 +889,7 @@ variable "redis_security_group_ids" {
 variable "log_retention_days" {
   type        = number
   default     = 365
-  description = "Retention of the CloudWatch log groups we create (EKS control plane, VPC flow logs, ElastiCache)."
+  description = "Retention of the CloudWatch log groups we create (EKS control plane, VPC flow logs, ElastiCache, and with observability.enabled the Autoheal log group unless observability.log_retention_days is set)."
 
   validation {
     condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_days)
@@ -903,16 +903,18 @@ variable "log_retention_days" {
 
 variable "observability" {
   type = object({
-    enabled            = optional(bool, false)
-    log_retention_days = optional(number, 30)
+    enabled                     = optional(bool, false)
+    log_retention_days          = optional(number)
+    deletion_protection_enabled = optional(bool, true)
   })
   default     = {}
   nullable    = false
-  description = "Monitoring for Autoheal itself. Off by default. enabled: create a CloudWatch log group and an Amazon Managed Service for Prometheus workspace, and an IAM role that lets the chart's collector gateway write to them, and pass their addresses to the chart, which then turns its collector on. The collector adds a DaemonSet that reads pod logs from each node as root and a ClusterRole that reads node and pod metrics, so a cluster whose admission policies refuse them should keep this off or turn the chart's collector agent off. Needs a chart with the collector; the CHANGELOG names the first one. log_retention_days: how long the log group keeps Autoheal's logs. It applies only to the log group we create."
+  description = "Monitoring for Autoheal itself. Off by default. enabled: create a CloudWatch log group and an Amazon Managed Service for Prometheus workspace, and an IAM role that lets the chart's collector gateway write to them, and pass their addresses to the chart, which then turns its collector on. The collector adds a DaemonSet that reads pod logs from each node as root and a ClusterRole that reads node and pod metrics, so a cluster whose admission policies refuse them should keep this off or turn the chart's collector agent off. Needs chart 1.0.0-rc.23 or later; compositions/app stops the plan on an older one. log_retention_days: how long the log group keeps Autoheal's logs, default log_retention_days. It applies only to the log group we create. deletion_protection_enabled: AWS refuses to delete the log group we create, which also stops the apply before the Prometheus workspace is deleted. Turning enabled off deletes both with everything in them, so apply with deletion_protection_enabled = false first, then with enabled = false."
 
   validation {
-    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.observability.log_retention_days)
-    error_message = "observability.log_retention_days must be a CloudWatch Logs retention value such as 30, 90, 365 or 731."
+    # A conditional, not ||: Terraform evaluates both sides of ||.
+    condition     = var.observability.log_retention_days == null ? true : contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.observability.log_retention_days)
+    error_message = "observability.log_retention_days must be unset or a CloudWatch Logs retention value such as 30, 90, 365 or 731."
   }
 }
 

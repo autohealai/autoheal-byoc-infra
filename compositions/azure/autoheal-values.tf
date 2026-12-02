@@ -51,7 +51,7 @@ locals {
               apiServer    = module.api_server_identity.client_id
               agentsWorker = module.agents_worker_identity.client_id
             },
-            local.observability_enabled ? { collector = module.collector_identity[0].client_id } : {},
+            { for k, v in { collector = one(module.collector_identity[*].client_id) } : k => v if local.observability_enabled },
           )
           database = {
             host                    = local.postgres_host
@@ -69,7 +69,7 @@ locals {
         # loadbalancer mode, the collector's destinations only with
         # observability.enabled.
         { for k, v in { redis = { host = local.redis_host, port = local.redis_port } } : k => v if local.redis_enabled },
-        local.observability_enabled ? { observability = local.observability_values } : {},
+        { for k, v in { observability = local.observability_values } : k => v if local.observability_enabled },
         { for k, v in { edge = { internalIP = local.proxy_ip } } : k => v if var.edge_mode == "loadbalancer" },
       )
 

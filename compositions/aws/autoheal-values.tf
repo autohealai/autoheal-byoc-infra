@@ -22,10 +22,6 @@
 #                  suggestions, only with runner_lb_enabled: the chart binds
 #                  the Temporal frontend and api-server-go's internal listener
 #                  to the runner load balancer's target groups.
-#   collectorLoadBalancer
-#                  suggestion, only with runner_lb_enabled and
-#                  observability.enabled: the chart binds the collector gateway
-#                  to the runner load balancer's 4318 target group.
 #
 # global.infra.observability holds the log group and the Prometheus remote
 # write URL, only with observability.enabled. The chart turns its collector on
@@ -34,8 +30,7 @@
 # AWS has no identities block: the Pod Identity associations bind the chart's
 # service accounts to their roles, so the chart needs no annotation. The chart
 # binds its Services to global.infra.targetGroups: the proxy in loadbalancer
-# mode, and the Temporal frontend, api-server-go and the collector gateway with
-# runner_lb_enabled.
+# mode, and the Temporal frontend and api-server-go with runner_lb_enabled.
 #
 # Bump infra_contract_version when the shape of global.infra changes; the chart
 # refuses a version older than it needs for the cloud.
@@ -165,8 +160,5 @@ locals {
       temporalFrontendLoadBalancer = { enabled = true }
       toolResponseLoadBalancer     = { enabled = true }
     } : k => v if local.create_runner_lb },
-    { for k, v in {
-      collectorLoadBalancer = { enabled = true }
-    } : k => v if local.create_runner_lb && local.observability_enabled },
   )
 }

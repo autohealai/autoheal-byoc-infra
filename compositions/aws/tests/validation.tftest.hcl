@@ -483,12 +483,19 @@ run "prometheus_workspace_in_other_region" {
     existing_prometheus_workspace_arn = "arn:aws:aps:eu-west-1:123456789012:workspace/ws-fedcba98-7654-3210-fedc-ba9876543210"
   }
 
-  override_data {
-    target = data.aws_prometheus_workspace.existing
-    values = { prometheus_endpoint = "https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-fedcba98-7654-3210-fedc-ba9876543210/" }
+  # No override_data: the check runs before the workspace is read.
+  expect_failures = [data.aws_prometheus_workspace.existing]
+}
+
+run "prometheus_workspace_in_other_account" {
+  command = plan
+
+  variables {
+    observability                     = { enabled = true }
+    existing_prometheus_workspace_arn = "arn:aws:aps:us-west-2:210987654321:workspace/ws-fedcba98-7654-3210-fedc-ba9876543210"
   }
 
-  expect_failures = [terraform_data.validate_arns]
+  expect_failures = [data.aws_prometheus_workspace.existing]
 }
 
 run "observability_brought_while_off" {

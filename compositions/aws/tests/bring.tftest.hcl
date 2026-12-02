@@ -743,7 +743,7 @@ run "brought_observability" {
 
   override_data {
     target = data.aws_cloudwatch_log_group.existing
-    values = { arn = "arn:aws:logs:us-west-2:123456789012:log-group:/acme/autoheal" }
+    values = { arn = "arn:aws:logs:us-west-2:123456789012:log-group:/acme/autoheal:*" }
   }
 
   override_data {
@@ -771,6 +771,11 @@ run "brought_observability" {
   assert {
     condition     = output.observability.prometheus_query_url == "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-fedcba98-7654-3210-fedc-ba9876543210/api/v1/query"
     error_message = "The observability output should give the workspace's query URL."
+  }
+
+  assert {
+    condition     = output.observability.log_group_arn == "arn:aws:logs:us-west-2:123456789012:log-group:/acme/autoheal"
+    error_message = "The log group ARN should come from the brought log group, without a trailing :*."
   }
 
   assert {

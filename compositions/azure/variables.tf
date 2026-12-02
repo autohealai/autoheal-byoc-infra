@@ -681,11 +681,11 @@ variable "observability" {
   })
   default     = {}
   nullable    = false
-  description = "Monitoring for Autoheal itself. Off by default. enabled: create a Log Analytics workspace, a workspace-based Application Insights resource and an Azure Monitor workspace, and a managed identity that lets the chart's collector gateway write to them, and pass their addresses and the identity to the chart, which then turns its collector on. The collector adds a DaemonSet that reads pod logs from each node as root and a ClusterRole that reads node and pod metrics, so a cluster whose admission policies refuse them should keep this off or turn the chart's collector agent off. Needs a chart with the collector; the CHANGELOG names the first one. log_retention_days: how long the Log Analytics workspace keeps Autoheal's logs, 30 to 730. It applies only to the workspace we create."
+  description = "Monitoring for Autoheal itself. Off by default. enabled: create a Log Analytics workspace, a workspace-based Application Insights resource and an Azure Monitor workspace, and a managed identity that lets the chart's collector gateway write to them, and pass their addresses and the identity to the chart, which then turns its collector on. The collector adds a DaemonSet that reads pod logs from each node as root and a ClusterRole that reads node and pod metrics, so a cluster whose admission policies refuse them should keep this off or turn the chart's collector agent off. Needs chart 1.0.0-rc.23 or later; compositions/app stops the plan on an older one. log_retention_days: how long the Log Analytics workspace and the Application Insights resource keep Autoheal's logs, one of the values Application Insights takes. It applies only to a workspace we create; with a brought workspace Application Insights follows the workspace's retention. Turning enabled off deletes the workspaces we created: the Log Analytics workspace can be recovered for 14 days by turning it on again, the Azure Monitor workspace and its metrics cannot."
 
   validation {
-    condition     = var.observability.log_retention_days >= 30 && var.observability.log_retention_days <= 730 && floor(var.observability.log_retention_days) == var.observability.log_retention_days
-    error_message = "observability.log_retention_days must be a whole number of days from 30 to 730."
+    condition     = contains([30, 60, 90, 120, 180, 270, 365, 550, 730], var.observability.log_retention_days)
+    error_message = "observability.log_retention_days must be one of 30, 60, 90, 120, 180, 270, 365, 550 or 730, the values Application Insights takes."
   }
 }
 

@@ -125,14 +125,6 @@ resource "terraform_data" "validate_arns" {
       condition     = alltrue([for arn in values(local.brought_role_arns) : split(":", arn)[4] == var.account_id])
       error_message = "Every brought workload role (existing_secrets_role_arn, existing_api_server_role_arn, existing_agents_worker_role_arn, existing_collector_role_arn) must be in account ${var.account_id}. A Pod Identity association binds only a role in the cluster's account."
     }
-    precondition {
-      # A conditional, not ||: Terraform evaluates both sides of ||.
-      condition = var.existing_prometheus_workspace_arn == "" ? true : (
-        split(":", var.existing_prometheus_workspace_arn)[3] == var.region &&
-        split(":", var.existing_prometheus_workspace_arn)[4] == var.account_id
-      )
-      error_message = "existing_prometheus_workspace_arn must be in region ${var.region} and account ${var.account_id}. The collector role is granted remote write on that workspace and the composition reads it with this account's credentials."
-    }
   }
 }
 

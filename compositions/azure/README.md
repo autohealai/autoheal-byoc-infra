@@ -192,8 +192,8 @@ before you turn it on.
 
 | Resource | Name | Notes |
 |----------|------|-------|
-| Log Analytics workspace | `log-<id>` | Keeps the logs for `observability.log_retention_days` (30 by default). Key access off: people read it with their Entra sign-in. |
-| Application Insights | `appi-<id>` | Workspace-based, on that workspace. Key access off, so only an Entra token can write. |
+| Log Analytics workspace | `log-<id>` | Keeps the logs for `observability.log_retention_days`: 30 by default, and one of 30, 60, 90, 120, 180, 270, 365, 550 or 730, the values Application Insights takes. Key access off: people read it with their Entra sign-in. |
+| Application Insights | `appi-<id>` | Workspace-based, on that workspace. Keeps its data as long as the workspace, so its tables do not fall back to the Application Insights default of 90 days. For a brought workspace that is the workspace's retention, rounded up to a value Application Insights takes. Key access off, so only an Entra token can write. |
 | Azure Monitor workspace | `amw-<id>` | Managed Prometheus. Azure creates its default data collection rule and endpoint in a managed resource group (`MA_amw-<id>_<location>_managed`). |
 | Workload identity | `<id>-collector` | Federated to `autoheal-collector-gateway`. Monitoring Metrics Publisher on Application Insights and on the data collection rule, nothing else. |
 
@@ -202,8 +202,11 @@ workspace you already have, in `subscription_id`; we then create none. The
 Application Insights resource is always ours. For a brought Azure Monitor
 workspace the grant is on its default data collection rule, in its managed
 resource group, so the deployer must be able to assign roles there (or list it
-with `create_role_assignments = false`). Setting either input while
-`observability.enabled` is false stops the plan.
+with `create_role_assignments = false`). The listed grant names that resource
+group. The plan stops with a message, before any lookup, when a brought
+workspace is in another subscription, and stops when a brought Azure Monitor
+workspace has no default data collection rule or endpoint. Setting either
+input while `observability.enabled` is false stops the plan.
 
 The collector gateway sends to `*.in.applicationinsights.azure.com` and to the
 data collection endpoint, `*.metrics.ingest.monitor.azure.com`, over the public
@@ -335,8 +338,9 @@ marked sensitive.
 ## Turning on observability
 
 `global.infra.observability` and `global.infra.identities.collector` (contract
-3.1.0) need a chart that knows them; the CHANGELOG names the first one. Apply
-in this order:
+3.1.0) need chart 1.0.0-rc.23 or later; an older chart's schema refuses them.
+`compositions/app` checks this and stops before `helm upgrade` when the chart
+is older. Apply in this order:
 
 1. `compositions/app` with that chart, still on the old infra values. The
    collector stays off.
@@ -348,6 +352,22 @@ in this order:
 
 With `observability.enabled` false (the default) the plan changes only
 `global.infra.version` in `autoheal_values`.
+
+## Turning off observability
+
+Turning `observability.enabled` off deletes the workspaces we created, the
+Application Insights resource and the collector identity. Export what you want
+to keep first.
+
+- The Log Analytics workspace is soft deleted. Azure keeps it 14 days, and an
+  apply that creates `log-<id>` again in the same resource group and region in
+  that time gets it back with its data.
+- The Azure Monitor workspace and its metrics are deleted for good.
+- A resource lock does not help: Terraform deletes the lock first.
+
+Apply this composition with `observability.enabled` false, then
+`compositions/app`, which stops the collector. A brought workspace is never
+deleted.
 
 ## Upgrading from 4.7.x
 

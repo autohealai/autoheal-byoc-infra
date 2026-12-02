@@ -103,13 +103,9 @@ locals {
         check        = false
       }
     } : {},
-    # The nodes pull the chart's images from the registry. modules/azure/aks
-    # makes this grant for a cluster we create; it is listed and checked like
-    # the others when create_role_assignments = false. A brought cluster's
-    # kubelet identity is not read, so its grant is in
-    # required_cluster_owner_actions instead.
     # The collector gateway's grants, with observability.enabled
-    # (observability.tf).
+    # (observability.tf). The data collection rule sits in the monitor
+    # workspace's managed resource group, so the text names it.
     local.observability_enabled ? {
       collector-app-insights = {
         text         = "Monitoring Metrics Publisher on appi-${local.id} for ${module.collector_identity[0].name}"
@@ -119,13 +115,18 @@ locals {
         check        = true
       }
       collector-dcr = {
-        text         = "Monitoring Metrics Publisher on the default data collection rule of ${local.monitor_workspace_name} for ${module.collector_identity[0].name}"
+        text         = "Monitoring Metrics Publisher on ${local.monitor_dcr_id} (the default data collection rule of ${local.monitor_workspace_name}, in its managed resource group ${local.monitor_dcr_resource_group}) for ${module.collector_identity[0].name}"
         role_guid    = local.role_guids.monitoring_metrics_publisher
         scope        = local.monitor_dcr_id
         principal_id = module.collector_identity[0].principal_id
         check        = true
       }
     } : {},
+    # The nodes pull the chart's images from the registry. modules/azure/aks
+    # makes this grant for a cluster we create; it is listed and checked like
+    # the others when create_role_assignments = false. A brought cluster's
+    # kubelet identity is not read, so its grant is in
+    # required_cluster_owner_actions instead.
     local.acr_enabled && local.create_cluster ? {
       kubelet-acr = {
         text         = "AcrPull on ${local.acr_name} for the kubelet identity of ${local.cluster_name}"

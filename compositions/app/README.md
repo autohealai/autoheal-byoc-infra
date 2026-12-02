@@ -81,6 +81,12 @@ same way. Any other value is read as a local path to a chart directory or a
 packaged `.tgz`, used as it is (its `Chart.yaml` carries the version). The local
 form is for testing a chart that is not published.
 
+When `infra_values` has `global.infra.observability` (`observability.enabled`
+in the infra composition), the plan stops if `chart_version` is older than
+1.0.0-rc.23: an older chart's schema refuses that key, so `helm upgrade` would
+fail. Upgrade the chart first, then turn observability on. A local chart is not
+checked.
+
 ## State backend
 
 There is no `backend.tf` here: the same composition runs on Azure and AWS, so

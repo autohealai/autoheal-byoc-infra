@@ -108,7 +108,7 @@ output "network" {
 }
 
 output "runner_load_balancer" {
-  description = "The internal runner load balancer, for compositions/aws-runner: dns_name, temporal_address (its temporal_address input), tool_response_url (its tool_response_url input), otlp_endpoint (where a runner sends logs and metrics over OTLP/HTTP; empty unless observability.enabled) and security_group_id. null unless runner_lb_enabled."
+  description = "The internal runner load balancer, for compositions/aws-runner: dns_name, temporal_address (its temporal_address input), tool_response_url (its tool_response_url input) and security_group_id. null unless runner_lb_enabled."
   value       = local.runner_lb
 }
 
@@ -118,7 +118,7 @@ output "observability" {
     log_group_name           = local.log_group_name
     log_group_arn            = local.log_group_arn
     prometheus_workspace_arn = local.prometheus_workspace_arn
-    prometheus_query_url     = "${trimsuffix(local.prometheus_endpoint, "/")}/api/v1/query"
+    prometheus_query_url     = "${local.prometheus_endpoint}/api/v1/query"
     collector_role_arn       = one(module.collector_identity[*].role_arn)
   } : null
 }

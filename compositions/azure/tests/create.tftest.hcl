@@ -883,10 +883,11 @@ run "observability_created" {
       azurerm_log_analytics_workspace.this[0].retention_in_days == 90 &&
       !azurerm_log_analytics_workspace.this[0].local_authentication_enabled &&
       azurerm_application_insights.this[0].name == "appi-acme-prod-autoheal" &&
+      azurerm_application_insights.this[0].retention_in_days == 90 &&
       !azurerm_application_insights.this[0].local_authentication_enabled &&
       azurerm_monitor_workspace.this[0].name == "amw-acme-prod-autoheal"
     )
-    error_message = "observability.enabled should create the Log Analytics workspace, Application Insights with key access off, and the Azure Monitor workspace."
+    error_message = "observability.enabled should create the Log Analytics workspace, Application Insights with key access off and the same retention, and the Azure Monitor workspace."
   }
 
   assert {
@@ -923,6 +924,16 @@ run "bad_log_analytics_retention" {
   expect_failures = [var.observability]
 }
 
+run "log_retention_not_an_app_insights_value" {
+  command = plan
+
+  variables {
+    observability = { enabled = true, log_retention_days = 100 }
+  }
+
+  expect_failures = [var.observability]
+}
+
 run "bad_monitor_workspace_id" {
   command = plan
 
@@ -952,13 +963,17 @@ run "monitor_workspace_in_other_subscription" {
     existing_monitor_workspace_id = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/rg-obs/providers/Microsoft.Monitor/accounts/amw-obs"
   }
 
-  override_data {
-    target = data.azurerm_monitor_workspace.existing
-    values = {
-      default_data_collection_rule_id     = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/MA_amw-obs_centralus_managed/providers/Microsoft.Insights/dataCollectionRules/amw-obs"
-      default_data_collection_endpoint_id = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/MA_amw-obs_centralus_managed/providers/Microsoft.Insights/dataCollectionEndpoints/amw-obs"
-    }
+  # No override_data: the check runs before the workspace is read.
+  expect_failures = [data.azurerm_monitor_workspace.existing]
+}
+
+run "log_analytics_workspace_in_other_subscription" {
+  command = plan
+
+  variables {
+    observability                       = { enabled = true }
+    existing_log_analytics_workspace_id = "/subscriptions/99999999-0000-0000-0000-000000000000/resourceGroups/rg-obs/providers/Microsoft.OperationalInsights/workspaces/log-obs"
   }
 
-  expect_failures = [terraform_data.validate_inputs]
+  expect_failures = [data.azurerm_log_analytics_workspace.existing]
 }

@@ -292,7 +292,7 @@ variable "private_endpoints_enabled" {
 variable "private_endpoint_services" {
   type        = list(string)
   default     = ["ecr.api", "ecr.dkr", "sts", "secretsmanager", "kms", "logs", "ssm", "ssmmessages", "ec2messages", "ec2", "eks-auth", "elasticloadbalancing", "bedrock-runtime"]
-  description = "Short service names of the interface endpoints to create when private_endpoints_enabled is true."
+  description = "Short service names of the interface endpoints to create when private_endpoints_enabled is true. With observability.enabled, logs and aps-workspaces are added even if left out here."
 }
 
 # ---------------------------------------------------------------------------
@@ -557,6 +557,17 @@ variable "existing_agents_worker_role_arn" {
   }
 }
 
+variable "existing_collector_role_arn" {
+  type        = string
+  default     = ""
+  description = "ARN of an IAM role you already have for the collector gateway (autoheal-collector-gateway), with observability.enabled. When set we create no role for it and bind the Pod Identity association to this one; attach the policy from the required_role_policies output to it yourself. Empty means we create the role."
+
+  validation {
+    condition     = var.existing_collector_role_arn == "" || can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", var.existing_collector_role_arn))
+    error_message = "existing_collector_role_arn must be empty or an IAM role ARN."
+  }
+}
+
 variable "iam_permissions_boundary_arn" {
   type        = string
   default     = ""
@@ -574,9 +585,10 @@ variable "service_accounts" {
     secrets       = optional(list(string), ["autoheal-hooks"])
     api_server    = optional(list(string), ["api-server-go"])
     agents_worker = optional(list(string), ["agents-py-http", "agents-py-worker"])
+    collector     = optional(list(string), ["autoheal-collector-gateway"])
   })
   default     = {}
-  description = "Chart service accounts bound to each IAM role. secrets: the pods that read Secrets Manager, which in the chart is only autoheal-hooks (the secrets-sync hook Job and CronJob). api_server and agents_worker: pods that read and write the buckets. Defaults match the chart in namespace autoheal."
+  description = "Chart service accounts bound to each IAM role. secrets: the pods that read Secrets Manager, which in the chart is only autoheal-hooks (the secrets-sync hook Job and CronJob). api_server and agents_worker: pods that read and write the buckets. collector: the collector gateway, which writes logs and metrics, with observability.enabled. Defaults match the chart in namespace autoheal."
 }
 
 variable "bedrock_access_enabled" {
@@ -877,11 +889,54 @@ variable "redis_security_group_ids" {
 variable "log_retention_days" {
   type        = number
   default     = 365
-  description = "Retention of the CloudWatch log groups we create (EKS control plane, VPC flow logs, ElastiCache)."
+  description = "Retention of the CloudWatch log groups we create (EKS control plane, VPC flow logs, ElastiCache, and with observability.enabled the Autoheal log group unless observability.log_retention_days is set)."
 
   validation {
     condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_days)
     error_message = "log_retention_days must be a CloudWatch Logs retention value such as 30, 90, 365 or 731."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Observability: where the chart's collector sends Autoheal's logs and metrics
+# ---------------------------------------------------------------------------
+
+variable "observability" {
+  type = object({
+    enabled                     = optional(bool, false)
+    log_retention_days          = optional(number)
+    deletion_protection_enabled = optional(bool, true)
+  })
+  default     = {}
+  nullable    = false
+  description = "Monitoring for Autoheal itself. Off by default. enabled: create a CloudWatch log group and an Amazon Managed Service for Prometheus workspace, and an IAM role that lets the chart's collector gateway write to them, and pass their addresses to the chart, which then turns its collector on. The collector adds a DaemonSet that reads pod logs from each node as root and a ClusterRole that reads node and pod metrics, so a cluster whose admission policies refuse them should keep this off or turn the chart's collector agent off. Needs chart 1.0.0-rc.23 or later; compositions/app stops the plan on an older one. log_retention_days: how long the log group keeps Autoheal's logs, default log_retention_days. It applies only to the log group we create. deletion_protection_enabled: AWS refuses to delete the log group we create, which also stops the apply before the Prometheus workspace is deleted. Turning enabled off deletes both with everything in them, so apply with deletion_protection_enabled = false first, then with enabled = false."
+
+  validation {
+    # A conditional, not ||: Terraform evaluates both sides of ||.
+    condition     = var.observability.log_retention_days == null ? true : contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.observability.log_retention_days)
+    error_message = "observability.log_retention_days must be unset or a CloudWatch Logs retention value such as 30, 90, 365 or 731."
+  }
+}
+
+variable "existing_log_group_name" {
+  type        = string
+  default     = ""
+  description = "Name of a CloudWatch log group you already have in this account and region, for Autoheal's logs. When set we create no log group, and the collector role may write to this one. Its retention and encryption stay yours. Empty means we create /autoheal/<id>."
+
+  validation {
+    condition     = var.existing_log_group_name == "" || can(regex("^[A-Za-z0-9_./#-]{1,512}$", var.existing_log_group_name))
+    error_message = "existing_log_group_name must be empty or a CloudWatch log group name."
+  }
+}
+
+variable "existing_prometheus_workspace_arn" {
+  type        = string
+  default     = ""
+  description = "ARN of an Amazon Managed Service for Prometheus workspace you already have in this account and region, for Autoheal's metrics. When set we create no workspace, and the collector role may remote write to this one. Empty means we create one."
+
+  validation {
+    condition     = var.existing_prometheus_workspace_arn == "" || can(regex("^arn:aws[a-z-]*:aps:[a-z0-9-]+:[0-9]{12}:workspace/ws-[A-Za-z0-9-]+$", var.existing_prometheus_workspace_arn))
+    error_message = "existing_prometheus_workspace_arn must be empty or an Amazon Managed Service for Prometheus workspace ARN (arn:aws:aps:<region>:<account>:workspace/ws-...)."
   }
 }
 

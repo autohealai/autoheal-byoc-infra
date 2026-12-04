@@ -4,6 +4,26 @@ locals {
 
   lbc         = var.aws_load_balancer_controller
   install_lbc = var.cluster.cloud == "aws" && local.lbc.enabled
+
+  # The first chart that takes global.infra.observability, which the infra
+  # compositions write with observability.enabled. An older chart's schema
+  # refuses the key and helm upgrade fails, so the release checks this first.
+  # Keep it in step with the CHANGELOG.
+  observability_min_chart_version = "1.0.0-rc.23"
+  infra_has_observability         = try(var.infra_values.global.infra.observability, null) != null
+
+  # Chart versions as numbers to compare: major, minor and patch, then the
+  # number that ends a pre-release (rc.23 is 23). A release ranks above its
+  # pre-releases.
+  chart_version_rank = { for k, v in {
+    chart         = var.chart_version
+    observability = local.observability_min_chart_version
+    } : k => (
+    tonumber(split(".", split("-", v)[0])[0]) * 1e15 +
+    tonumber(split(".", split("-", v)[0])[1]) * 1e10 +
+    tonumber(split(".", split("-", v)[0])[2]) * 1e5 +
+    (strcontains(v, "-") ? try(tonumber(regex("[0-9]+$", v)), 0) : 99999)
+  ) }
 }
 
 # The AWS Load Balancer Controller, on EKS when compositions/aws creates a load
@@ -72,4 +92,12 @@ resource "helm_release" "autoheal" {
   # installs, and on destroy the controller must outlive the bindings to remove
   # their finalizers.
   depends_on = [helm_release.aws_load_balancer_controller]
+
+  lifecycle {
+    # A local chart has no version to check.
+    precondition {
+      condition     = !local.infra_has_observability || local.chart_is_local || local.chart_version_rank.chart >= local.chart_version_rank.observability
+      error_message = "infra_values has global.infra.observability (observability.enabled in the infra composition), which chart ${var.chart_version} does not take: helm upgrade would fail on the chart's schema. Set chart_version to ${local.observability_min_chart_version} or later, or turn observability off in the infra composition."
+    }
+  }
 }

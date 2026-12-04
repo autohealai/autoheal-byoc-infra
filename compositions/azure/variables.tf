@@ -374,9 +374,10 @@ variable "service_accounts" {
     secrets       = optional(list(string), ["autoheal-hooks"])
     api_server    = optional(list(string), ["api-server-go"])
     agents_worker = optional(list(string), ["agents-py-http", "agents-py-worker"])
+    collector     = optional(list(string), ["autoheal-collector-gateway"])
   })
   default     = {}
-  description = "Chart service accounts federated to each workload identity. secrets: the pods that read the vault, which in the chart is only autoheal-hooks (the secrets-sync hook Job and CronJob); no service pod mounts the vault. api_server and agents_worker: pods that read and write the blob container. Defaults match the chart in namespace autoheal."
+  description = "Chart service accounts federated to each workload identity. secrets: the pods that read the vault, which in the chart is only autoheal-hooks (the secrets-sync hook Job and CronJob); no service pod mounts the vault. api_server and agents_worker: pods that read and write the blob container. collector: the collector gateway, which writes logs and metrics, with observability.enabled. Defaults match the chart in namespace autoheal."
 }
 
 # ---------------------------------------------------------------------------
@@ -667,4 +668,45 @@ variable "github_app_webhook_secret" {
   default     = ""
   sensitive   = true
   description = "Webhook secret of the GitHub App. Stored in the vault as github-app-webhook-secret. The chart reads it only when values-customer.yaml sets api-server-go.secretEnv.GITHUB_APP_WEBHOOK_SECRET to github-app-webhook-secret."
+}
+
+# ---------------------------------------------------------------------------
+# Observability: where the chart's collector sends Autoheal's logs and metrics
+# ---------------------------------------------------------------------------
+
+variable "observability" {
+  type = object({
+    enabled            = optional(bool, false)
+    log_retention_days = optional(number, 30)
+  })
+  default     = {}
+  nullable    = false
+  description = "Monitoring for Autoheal itself. Off by default. enabled: create a Log Analytics workspace, a workspace-based Application Insights resource and an Azure Monitor workspace, and a managed identity that lets the chart's collector gateway write to them, and pass their addresses and the identity to the chart, which then turns its collector on. The collector adds a DaemonSet that reads pod logs from each node as root and a ClusterRole that reads node and pod metrics, so a cluster whose admission policies refuse them should keep this off or turn the chart's collector agent off. Needs chart 1.0.0-rc.23 or later; compositions/app stops the plan on an older one. log_retention_days: how long the Log Analytics workspace and the Application Insights resource keep Autoheal's logs, one of the values Application Insights takes. It applies only to a workspace we create; with a brought workspace Application Insights follows the workspace's retention. Turning enabled off deletes the workspaces we created: the Log Analytics workspace can be recovered for 14 days by turning it on again, the Azure Monitor workspace and its metrics cannot."
+
+  validation {
+    condition     = contains([30, 60, 90, 120, 180, 270, 365, 550, 730], var.observability.log_retention_days)
+    error_message = "observability.log_retention_days must be one of 30, 60, 90, 120, 180, 270, 365, 550 or 730, the values Application Insights takes."
+  }
+}
+
+variable "existing_log_analytics_workspace_id" {
+  type        = string
+  default     = ""
+  description = "Resource ID of a Log Analytics workspace you already have in subscription_id, for Autoheal's logs. When set we create no workspace and put the Application Insights resource on this one. Its retention and access stay yours. Empty means we create log-<id>."
+
+  validation {
+    condition     = var.existing_log_analytics_workspace_id == "" || can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.OperationalInsights/workspaces/[^/]+$", var.existing_log_analytics_workspace_id))
+    error_message = "existing_log_analytics_workspace_id must be empty or the resource ID of a Microsoft.OperationalInsights/workspaces resource."
+  }
+}
+
+variable "existing_monitor_workspace_id" {
+  type        = string
+  default     = ""
+  description = "Resource ID of an Azure Monitor workspace you already have in subscription_id, for Autoheal's metrics. When set we create no workspace, and the collector identity gets Monitoring Metrics Publisher on its default data collection rule. Empty means we create amw-<id>."
+
+  validation {
+    condition     = var.existing_monitor_workspace_id == "" || can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Monitor/accounts/[^/]+$", var.existing_monitor_workspace_id))
+    error_message = "existing_monitor_workspace_id must be empty or the resource ID of an Azure Monitor workspace (Microsoft.Monitor/accounts)."
+  }
 }

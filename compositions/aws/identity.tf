@@ -11,6 +11,9 @@
 #                  bedrock_access_enabled.
 #   agents_worker  agents-py-http and agents-py-worker. Read and write the
 #                  buckets. Bedrock when bedrock_access_enabled.
+#   collector      autoheal-collector-gateway, with observability.enabled.
+#                  Writes to the Autoheal log group and remote writes to the
+#                  Prometheus workspace (observability.tf).
 #   lb_controller  kube-system/aws-load-balancer-controller, with the edge or
 #                  the runner load balancer, when we create the cluster
 #                  (create_load_balancer_controller_role). Registers pod IPs in
@@ -34,7 +37,7 @@ locals {
   # we create and one a central team creates get the same permissions.
   bedrock_policy = { for k, v in { bedrock = data.aws_iam_policy_document.bedrock.json } : k => v if var.bedrock_access_enabled }
 
-  workload_inline_policies = {
+  workload_inline_policies = merge({
     secrets = {
       secrets = data.aws_iam_policy_document.secrets_read.json
     }
@@ -50,7 +53,10 @@ locals {
       { storage = data.aws_iam_policy_document.storage.json },
       local.bedrock_policy,
     )
-  }
+  }, local.collector_inline_policies)
+  collector_inline_policies = { for k, v in {
+    collector = { observability = one(data.aws_iam_policy_document.collector[*].json) }
+  } : k => v if local.observability_enabled }
 
   # Workload roles a central team created (existing_*_role_arn), keyed like
   # workload_inline_policies.
@@ -58,6 +64,7 @@ locals {
     secrets       = var.existing_secrets_role_arn
     api_server    = var.existing_api_server_role_arn
     agents_worker = var.existing_agents_worker_role_arn
+    collector     = var.existing_collector_role_arn
   } : k => v if v != "" }
 }
 
@@ -272,6 +279,25 @@ module "agents_worker_identity" {
   inline_policies = local.workload_inline_policies.agents_worker
 }
 
+module "collector_identity" {
+  source = "../../modules/aws/pod-identity"
+  count  = local.observability_enabled ? 1 : 0
+
+  namespace   = var.namespace
+  environment = var.environment
+  name        = var.name
+  attributes  = ["collector"]
+  tags        = var.tags
+
+  cluster_name             = local.cluster_name
+  associations             = [for sa in var.service_accounts.collector : { namespace = local.sa_namespace, service_account = sa }]
+  association_enabled      = var.create_pod_identity_associations
+  permissions_boundary_arn = var.iam_permissions_boundary_arn
+  existing_role_arn        = var.existing_collector_role_arn
+
+  inline_policies = lookup(local.workload_inline_policies, "collector", {})
+}
+
 module "lb_controller_identity" {
   source = "../../modules/aws/pod-identity"
   count  = local.create_lb_controller_role ? 1 : 0
@@ -325,6 +351,7 @@ locals {
     [for sa in var.service_accounts.secrets : { ns = local.sa_namespace, sa = sa, role = module.secrets_identity.role_arn }],
     [for sa in var.service_accounts.api_server : { ns = local.sa_namespace, sa = sa, role = module.api_server_identity.role_arn }],
     [for sa in var.service_accounts.agents_worker : { ns = local.sa_namespace, sa = sa, role = module.agents_worker_identity.role_arn }],
+    flatten([for m in module.collector_identity : [for sa in var.service_accounts.collector : { ns = local.sa_namespace, sa = sa, role = m.role_arn }]]),
     [for m in module.lb_controller_identity : { ns = "kube-system", sa = "aws-load-balancer-controller", role = m.role_arn }],
   )
 }

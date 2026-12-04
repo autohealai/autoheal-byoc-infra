@@ -15,6 +15,9 @@
 #                  container per tenant at runtime, which a grant scoped to
 #                  one container does not allow.
 #   agents-worker  the same blob grant, for the agents services.
+#   collector      with observability.enabled: Monitoring Metrics Publisher on
+#                  the Application Insights resource and the Azure Monitor
+#                  workspace's data collection rule. In observability.tf.
 #
 # Their client IDs go into global.infra.identities. With
 # create_role_assignments = false the identities and federations are still
@@ -87,7 +90,7 @@ locals {
 
   # The chart service accounts each identity trusts.
   federated_service_accounts = {
-    for k in ["secrets", "api_server", "agents_worker"] : k => [
+    for k in ["secrets", "api_server", "agents_worker", "collector"] : k => [
       for sa in var.service_accounts[k] : { namespace = var.service_accounts.namespace, service_account = sa }
     ]
   }

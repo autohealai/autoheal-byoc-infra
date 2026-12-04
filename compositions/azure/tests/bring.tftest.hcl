@@ -108,6 +108,28 @@ mock_provider "azurerm" {
   mock_resource "azurerm_postgresql_flexible_server" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-acme" }
   }
+  mock_resource "azurerm_log_analytics_workspace" {
+    defaults = { id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.OperationalInsights/workspaces/log-acme-eu-prod-autoheal" }
+  }
+  mock_resource "azurerm_application_insights" {
+    defaults = {
+      id                = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.Insights/components/appi-acme-eu-prod-autoheal"
+      connection_string = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://westeurope-0.in.applicationinsights.azure.com/"
+    }
+  }
+  mock_resource "azurerm_monitor_workspace" {
+    defaults = {
+      id                                  = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.Monitor/accounts/amw-acme-eu-prod-autoheal"
+      default_data_collection_rule_id     = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-acme-eu-prod-autoheal_westeurope_managed/providers/Microsoft.Insights/dataCollectionRules/amw-acme-eu-prod-autoheal"
+      default_data_collection_endpoint_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-acme-eu-prod-autoheal_westeurope_managed/providers/Microsoft.Insights/dataCollectionEndpoints/amw-acme-eu-prod-autoheal"
+    }
+  }
+  mock_data "azurerm_monitor_data_collection_rule" {
+    defaults = { immutable_id = "dcr-0123456789abcdef0123456789abcdef" }
+  }
+  mock_data "azurerm_monitor_data_collection_endpoint" {
+    defaults = { metrics_ingestion_endpoint = "https://amw-acme-eu-prod-autoheal-abcd.westeurope-1.metrics.ingest.monitor.azure.com" }
+  }
 }
 
 mock_provider "random" {}
@@ -157,6 +179,13 @@ override_data {
       {
         description           = "Azure Kubernetes Service RBAC Cluster Admin"
         role_definition_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b"
+        role_assignment_scope = "/subscriptions/66666666-7777-8888-9999-000000000000"
+        role_assignment_id    = "", role_assignment_name = "", principal_id = "", principal_type = ""
+        condition             = "", condition_version = "", delegated_managed_identity_resource_id = ""
+      },
+      {
+        description           = "Monitoring Metrics Publisher"
+        role_definition_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb"
         role_assignment_scope = "/subscriptions/66666666-7777-8888-9999-000000000000"
         role_assignment_id    = "", role_assignment_name = "", principal_id = "", principal_type = ""
         condition             = "", condition_version = "", delegated_managed_identity_resource_id = ""
@@ -298,11 +327,11 @@ run "everything_brought" {
 
   assert {
     condition = (
-      output.autoheal_values.global.infra.version == "3.0.0" &&
+      output.autoheal_values.global.infra.version == "3.1.0" &&
       !contains(keys(output.autoheal_values.global.infra), "temporal") &&
       !contains(keys(output.autoheal_values.global.infra), "edge")
     )
-    error_message = "infra contract 3.0.0 has no temporal key; no edge.internalIP in istio mode."
+    error_message = "infra contract 3.1.0 has no temporal key; no edge.internalIP in istio mode."
   }
 
   assert {
@@ -615,4 +644,93 @@ run "bad_subnet_id" {
   }
 
   expect_failures = [var.existing_network]
+}
+
+run "brought_observability" {
+  command = plan
+
+  variables {
+    observability                       = { enabled = true }
+    existing_log_analytics_workspace_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-platform-obs/providers/Microsoft.OperationalInsights/workspaces/log-platform-weu"
+    existing_monitor_workspace_id       = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-platform-obs/providers/Microsoft.Monitor/accounts/amw-platform-weu"
+  }
+
+  override_data {
+    target = data.azurerm_monitor_workspace.existing
+    values = {
+      default_data_collection_rule_id     = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-platform-weu_westeurope_managed/providers/Microsoft.Insights/dataCollectionRules/amw-platform-weu"
+      default_data_collection_endpoint_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-platform-weu_westeurope_managed/providers/Microsoft.Insights/dataCollectionEndpoints/amw-platform-weu"
+    }
+  }
+
+  override_data {
+    target = data.azurerm_log_analytics_workspace.existing
+    values = { retention_in_days = 100 }
+  }
+
+  override_module {
+    target  = module.collector_identity
+    outputs = { client_id = "c4", principal_id = "13131313-0000-0000-0000-000000000004", identity_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-eu-prod-autoheal-collector", name = "acme-eu-prod-autoheal-collector" }
+  }
+
+  assert {
+    condition = (
+      length(azurerm_log_analytics_workspace.this) == 0 &&
+      length(azurerm_monitor_workspace.this) == 0 &&
+      azurerm_application_insights.this[0].workspace_id == "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-platform-obs/providers/Microsoft.OperationalInsights/workspaces/log-platform-weu"
+    )
+    error_message = "Brought workspaces should be used, not created; Application Insights goes on the brought Log Analytics workspace."
+  }
+
+  assert {
+    condition     = azurerm_application_insights.this[0].retention_in_days == 120
+    error_message = "Application Insights should keep its tables at least as long as the brought workspace (100 days), in a value it takes."
+  }
+
+  assert {
+    condition = (
+      output.federation.identities.collector.identity_id == "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-eu-prod-autoheal-collector" &&
+      output.federation.identities.collector.service_accounts == [{ namespace = "autoheal", service_account = "autoheal-collector-gateway" }] &&
+      output.autoheal_values.global.infra.identities.collector == "c4"
+    )
+    error_message = "A brought cluster's federation output should carry the collector identity for compositions/azure-cluster."
+  }
+
+  assert {
+    condition = (
+      contains(output.required_role_assignments, "Monitoring Metrics Publisher on appi-acme-eu-prod-autoheal for acme-eu-prod-autoheal-collector") &&
+      contains(output.required_role_assignments, "Monitoring Metrics Publisher on /subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-platform-weu_westeurope_managed/providers/Microsoft.Insights/dataCollectionRules/amw-platform-weu (the default data collection rule of amw-platform-weu, in its managed resource group MA_amw-platform-weu_westeurope_managed) for acme-eu-prod-autoheal-collector") &&
+      local.checked_grants["collector-dcr"].scope == "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/MA_amw-platform-weu_westeurope_managed/providers/Microsoft.Insights/dataCollectionRules/amw-platform-weu"
+    )
+    error_message = "With create_role_assignments = false the collector grants should be listed and checked, on the brought workspace's rule."
+  }
+
+  assert {
+    condition     = output.autoheal_values.global.infra.observability.prometheusRemoteWriteUrl == "https://amw-acme-eu-prod-autoheal-abcd.westeurope-1.metrics.ingest.monitor.azure.com/dataCollectionRules/dcr-0123456789abcdef0123456789abcdef/streams/Microsoft-PrometheusMetrics/api/v1/write?api-version=2023-04-24"
+    error_message = "The remote write URL should come from the brought workspace's default rule and endpoint."
+  }
+}
+
+run "brought_monitor_workspace_without_default_rule" {
+  command = plan
+
+  variables {
+    observability                 = { enabled = true }
+    existing_monitor_workspace_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-platform-obs/providers/Microsoft.Monitor/accounts/amw-platform-weu"
+  }
+
+  override_data {
+    target = data.azurerm_monitor_workspace.existing
+    values = {
+      default_data_collection_rule_id     = ""
+      default_data_collection_endpoint_id = ""
+    }
+  }
+
+  override_module {
+    target  = module.collector_identity
+    outputs = { client_id = "c4", principal_id = "13131313-0000-0000-0000-000000000004", identity_id = "/subscriptions/66666666-7777-8888-9999-000000000000/resourceGroups/rg-acme-eu-prod-autoheal/providers/Microsoft.ManagedIdentity/userAssignedIdentities/acme-eu-prod-autoheal-collector", name = "acme-eu-prod-autoheal-collector" }
+  }
+
+  expect_failures = [data.azurerm_monitor_workspace.existing]
 }

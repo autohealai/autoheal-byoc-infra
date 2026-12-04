@@ -371,3 +371,102 @@ run "bad_login_mode" {
 
   expect_failures = [var.kubelogin_login_mode]
 }
+
+run "observability_needs_a_new_chart" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.22"
+    infra_values = {
+      global = {
+        infra = {
+          version       = "3.1.0"
+          cloud         = "azure"
+          hosts         = { app = "autoheal.acme.example", auth = "auth.autoheal.acme.example", authApp = "auth-app.autoheal.acme.example" }
+          observability = { prometheusRemoteWriteUrl = "https://example.invalid/api/v1/write" }
+        }
+      }
+    }
+  }
+
+  expect_failures = [helm_release.autoheal]
+}
+
+run "observability_pre_release_compared_as_a_number" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.9"
+    infra_values = {
+      global = {
+        infra = {
+          version       = "3.1.0"
+          cloud         = "azure"
+          hosts         = { app = "autoheal.acme.example", auth = "auth.autoheal.acme.example", authApp = "auth-app.autoheal.acme.example" }
+          observability = { prometheusRemoteWriteUrl = "https://example.invalid/api/v1/write" }
+        }
+      }
+    }
+  }
+
+  expect_failures = [helm_release.autoheal]
+}
+
+run "observability_with_a_new_chart" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.23"
+    infra_values = {
+      global = {
+        infra = {
+          version       = "3.1.0"
+          cloud         = "azure"
+          hosts         = { app = "autoheal.acme.example", auth = "auth.autoheal.acme.example", authApp = "auth-app.autoheal.acme.example" }
+          observability = { prometheusRemoteWriteUrl = "https://example.invalid/api/v1/write" }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = local.chart_version_rank.chart == local.chart_version_rank.observability
+    error_message = "rc.23 should be the first chart that takes global.infra.observability."
+  }
+}
+
+run "observability_with_a_release" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0"
+    infra_values = {
+      global = {
+        infra = {
+          version       = "3.1.0"
+          cloud         = "azure"
+          hosts         = { app = "autoheal.acme.example", auth = "auth.autoheal.acme.example", authApp = "auth-app.autoheal.acme.example" }
+          observability = { prometheusRemoteWriteUrl = "https://example.invalid/api/v1/write" }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = local.chart_version_rank.chart > local.chart_version_rank.observability
+    error_message = "A release should rank above its pre-releases."
+  }
+}
+
+run "old_chart_without_observability" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.22"
+  }
+
+  assert {
+    condition     = !local.infra_has_observability
+    error_message = "Without global.infra.observability any chart version is fine."
+  }
+}

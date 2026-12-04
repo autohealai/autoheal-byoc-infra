@@ -28,6 +28,7 @@ One file per building block.
 | `secrets.tf` | Every secret the chart reads, generated or passed in, written to Secrets Manager. |
 | `load-balancers.tf` | The edge Network Load Balancer, in `loadbalancer` mode, and the runner Network Load Balancer, with `runner_lb_enabled`. Brought: `existing_edge_security_group_id` and `existing_runner_lb_security_group_id`, their security groups. |
 | `dns.tf` | Records for the three hostnames in your Route 53 zone. |
+| `observability.tf` | With `observability.enabled`: the CloudWatch log group and Amazon Managed Service for Prometheus workspace the chart's collector writes to. Brought: `existing_log_group_name`, `existing_prometheus_workspace_arn`. |
 | `validation.tf` | Plan-time checks with plain messages. |
 | `autoheal-values.tf` | The `autoheal_values` hand-off to the chart. |
 
@@ -189,6 +190,7 @@ limit 1) and no long-lived AWS key exists anywhere.
 | secrets | `autoheal-hooks` | read `<secrets_prefix>*` and decrypt with the secrets key |
 | api-server | `api-server-go` | read, write and tag objects in the three buckets; keep the tenant bucket's versioning and lifecycle rules (and create it when `create_tenant_bucket = false`); manage secrets under `<runtime_secrets_prefix>/`; Bedrock |
 | agents-worker | `agents-py-http`, `agents-py-worker` | read, write and tag objects in the three buckets; Bedrock |
+| collector | `autoheal-collector-gateway` | write to the Autoheal log group and remote write to the Prometheus workspace. Only with `observability.enabled` |
 | lb-controller | `kube-system/aws-load-balancer-controller` | describe load balancers and network state; register targets in our load balancers' target groups only |
 
 Bedrock (`InvokeModel`, `InvokeModelWithResponseStream`) is on by default, on
@@ -203,6 +205,35 @@ With `create_pod_identity_associations = false` the roles are created and
 create-pod-identity-association` commands for an administrator. The workloads
 cannot reach AWS until they exist. `iam_permissions_boundary_arn` is attached to
 every role we create.
+
+## Observability
+
+Off by default. `observability = { enabled = true }` gives the chart a place to
+send Autoheal's own logs and metrics. Turning it on adds, with the chart, a
+collector DaemonSet that runs as root and reads the node's container logs from
+a hostPath, and a ClusterRole that reads pods and nodes. Check that the
+cluster's admission policies allow both before you turn it on.
+
+| Resource | Name | Notes |
+|----------|------|-------|
+| CloudWatch log group | `/autoheal/<id>` | Encrypted with the logs key, kept for `observability.log_retention_days`, or `log_retention_days` (365 by default) when that is not set. Protected against deletion (`observability.deletion_protection_enabled`, true by default). One stream per gateway pod. |
+| Amazon Managed Service for Prometheus workspace | alias `<id>` | Encrypted with an AWS owned key. |
+| IAM role | `collector` | See "Workload roles". |
+
+`existing_log_group_name` and `existing_prometheus_workspace_arn` use a log
+group or workspace you already have, in this account and region; we then create
+none and grant the role on yours. `existing_collector_role_arn` uses a role a
+central team made (its policy is in `required_role_policies`). Setting any of
+them while `observability.enabled` is false stops the plan.
+
+`autoheal_values` passes `global.infra.observability.logGroup` and
+`prometheusRemoteWriteUrl` to the chart, which turns its collector on when it
+finds them. The `observability` output gives the log group, the workspace ARN,
+its query URL for Grafana or `awscurl`, and the collector role. With
+`private_endpoints_enabled` the VPC also gets the `logs` and `aps-workspaces`
+interface endpoints, even when `private_endpoint_services` leaves them out. A
+brought network without a NAT gateway needs both endpoints, or the collector
+cannot send. Runners do not send to the collector yet.
 
 ## Cluster access
 
@@ -334,16 +365,17 @@ the chart pulls from your mirror, which must hold the images under `app/` and
 | `required_datastore_owner_actions` | What the owner of a brought database or Redis, or of the security groups given for one we create, must do: a security group rule letting the pods in on its port. Filled only with `existing_postgres_arn`, `existing_redis_arn`, `postgres_security_group_ids` or `redis_security_group_ids`. |
 | `required_edge_owner_actions` | What the owner of a brought edge security group must do: listener ingress from the clients, egress to the proxy pods, and ingress on the nodes' security group from it. Filled only with `existing_edge_security_group_id` in `loadbalancer` mode. |
 | `required_runner_lb_owner_actions` | The same for a brought runner load balancer security group: ingress on 7233 and 8083 from the runners, egress to the Temporal frontend and api-server-go pods, and ingress on the nodes' security group from it. Filled only with `existing_runner_lb_security_group_id` and `runner_lb_enabled`. |
-| `required_role_policies` | Per workload role (`secrets`, `api_server`, `agents_worker`): the service accounts, the Pod Identity trust policy and the inline policy JSON. For a central team that creates the roles (`existing_*_role_arn`). Always filled. |
+| `required_role_policies` | Per workload role (`secrets`, `api_server`, `agents_worker`, and `collector` with `observability.enabled`): the service accounts, the Pod Identity trust policy and the inline policy JSON. For a central team that creates the roles (`existing_*_role_arn`). Always filled. |
 | `network` | `vpc_id`, `vpc_cidr_block`, `private_subnet_ids`, `data_subnet_ids`, `public_subnet_ids`. |
 | `runner_load_balancer` | `dns_name`, `temporal_address` (`<dns_name>:7233`), `tool_response_url` (`http://<dns_name>:8083/api/v1/internal/sandbox-tool-responses`) and `security_group_id` of the runner load balancer, for `compositions/aws-runner`. null without `runner_lb_enabled`. |
+| `observability` | `log_group_name`, `log_group_arn`, `prometheus_workspace_arn`, `prometheus_query_url` and `collector_role_arn`. null without `observability.enabled`. |
 | `runner_callback_secret` | `arn` of the secret entry `runner-callback-token` and `kms_key_arn` of the key that encrypts it. Pass it to `compositions/aws-runner` as `tool_response_token_secret`: the runner reads the key itself at each start. Not a secret. |
 | `runner_callback_token` | Sensitive. The callback key in the secret entry `runner-callback-token`, for a runner that posts sandbox tool results through the edge (the chart's `global.edge.runner.callback.enabled`) and is not built by `compositions/aws-runner`. |
 
 `autoheal_values` keys:
 
 ```text
-global.infra.version                          infra contract version, 3.1.0
+global.infra.version                          infra contract version, 3.2.0
 global.infra.cloud                            aws
 global.infra.region
 global.infra.hosts.{app,auth,authApp}
@@ -355,6 +387,7 @@ global.infra.objectStore.{kind,bucket,artifactsBucket,tenantBucketPrefix}
 global.infra.objectStore.tenantBucket         the tenant bucket we create; not with create_tenant_bucket = false
 global.infra.targetGroups.{edgeHttps,edgeHttp}   loadbalancer mode only
 global.infra.targetGroups.{temporal,toolResponse}   runner_lb_enabled only
+global.infra.observability.{logGroup,prometheusRemoteWriteUrl}   observability.enabled only
 global.imageRegistry                          suggestion, with a registry
 global.addons.install                         suggestion: false, the EKS add-ons provide the CSI driver
 global.secrets.mode                           suggestion: keyvault-csi
@@ -369,6 +402,39 @@ temporalFrontendLoadBalancer.enabled, toolResponseLoadBalancer.enabled         t
 ```
 
 Only `runner_callback_token` holds a secret, and it is marked sensitive.
+
+## Turning on observability
+
+`global.infra.observability` (contract 3.2.0) needs chart 1.0.0-rc.23 or later;
+an older chart's schema refuses it. `compositions/app` checks this and stops
+before `helm upgrade` when the chart is older. Apply in this order:
+
+1. `compositions/app` with that chart, still on the old infra values. The
+   collector stays off.
+2. This composition with `observability = { enabled = true }`. The plan adds
+   the log group, the workspace, the collector role and its Pod Identity
+   association.
+3. `compositions/app` again. The chart starts the collector.
+
+With `observability.enabled` false (the default) the plan changes only
+`global.infra.version` in `autoheal_values`.
+
+## Turning off observability
+
+Turning `observability.enabled` off deletes the log group and the workspace we
+created, with all their logs and metrics. AWS refuses to delete the protected
+log group, which stops the apply before the workspace goes too. To turn it off
+on purpose:
+
+1. Export what you want to keep.
+2. Apply this composition with `observability = { enabled = true,
+   deletion_protection_enabled = false }`. The plan changes only the log
+   group's protection.
+3. Apply this composition with `observability.enabled` false, then
+   `compositions/app`. The log group, the workspace and the collector role are
+   deleted, then the chart stops the collector.
+
+A brought log group or workspace is never deleted.
 
 ## Upgrading from 4.x
 
@@ -452,8 +518,8 @@ terraform test
 ```
 
 `tests/` plans each case against mocked providers: `create.tftest.hcl` (case 1,
-each edge mode, the optional blocks, cluster access and the edge load balancer's
-tags), `bring.tftest.hcl`
+each edge mode, the optional blocks, cluster access, the edge load balancer's
+tags and observability), `bring.tftest.hcl`
 (case 2, the hybrid case, each guard on a brought resource and the owner's
 actions for a brought cluster) and `validation.tftest.hcl` (the plan-time checks
 on inputs).

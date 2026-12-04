@@ -23,6 +23,10 @@
 #                  the Temporal frontend and api-server-go's internal listener
 #                  to the runner load balancer's target groups.
 #
+# global.infra.observability holds the log group and the Prometheus remote
+# write URL, only with observability.enabled. The chart turns its collector on
+# when it finds them (observability.tf).
+#
 # AWS has no identities block: the Pod Identity associations bind the chart's
 # service accounts to their roles, so the chart needs no annotation. The chart
 # binds its Services to global.infra.targetGroups: the proxy in loadbalancer
@@ -32,7 +36,7 @@
 # refuses a version older than it needs for the cloud.
 
 locals {
-  infra_contract_version = "3.1.0"
+  infra_contract_version = "3.2.0"
 
   autoheal_values = merge({
     global = merge({
@@ -78,6 +82,8 @@ locals {
         { for k, v in { targetGroups = local.target_group_arns } : k => v if local.create_edge_lb || local.create_runner_lb },
         # Redis only when there is one.
         { for k, v in { redis = { host = local.redis_host, port = local.redis_port } } : k => v if local.redis_enabled },
+        # Where the chart's collector sends logs and metrics.
+        { for k, v in { observability = local.observability_values } : k => v if local.observability_enabled },
       )
 
       addons = {

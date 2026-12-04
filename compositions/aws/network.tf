@@ -9,7 +9,9 @@
 #
 # For a brought network we read only the VPC CIDR, which the load balancer
 # security groups use. Its subnets need routes to the internet or to VPC
-# endpoints for ECR, STS, Secrets Manager, KMS and EKS.
+# endpoints for ECR, STS, Secrets Manager, KMS and EKS, and with
+# observability.enabled for CloudWatch Logs and Amazon Managed Service for
+# Prometheus (aps-workspaces).
 
 module "vpc" {
   source = "../../modules/aws/vpc"
@@ -35,7 +37,18 @@ module "vpc" {
   flow_logs_kms_key_arn    = local.kms_key_arns.logs
 
   s3_gateway_endpoint_enabled = true
-  interface_endpoints         = var.private_endpoints_enabled ? var.private_endpoint_services : []
+  interface_endpoints         = local.vpc_interface_endpoints
+}
+
+locals {
+  # The collector writes logs to CloudWatch Logs (logs) and remote writes
+  # metrics to aps-workspaces. logs is in the default list, but a custom
+  # private_endpoint_services may leave it out, and without NAT the logs would
+  # then be dropped while metrics still flow.
+  vpc_interface_endpoints = var.private_endpoints_enabled ? distinct(concat(
+    var.private_endpoint_services,
+    local.observability_enabled ? ["logs", "aps-workspaces"] : [],
+  )) : []
 }
 
 data "aws_vpc" "existing" {

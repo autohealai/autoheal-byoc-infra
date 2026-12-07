@@ -122,26 +122,33 @@ locals {
     ]
   })
 
-  # Read the callback key before each runner start (callback-key.sh): that one
-  # secret, and its KMS key only through Secrets Manager.
-  callback_key_region = var.tool_response_token_secret_arn == "" ? "" : split(":", var.tool_response_token_secret_arn)[3]
-  callback_key_policy = var.tool_response_token_secret_arn == "" ? null : jsonencode({
+  # The keys runner-go reads before each start (callback-key.sh), each from
+  # its own secret, by the variable runner-go reads it as. The callback key is
+  # for chart 1.0.0-rc.22 and earlier, the runtime service token for 1.0.0-rc.23
+  # and later; runner-go ignores the one it does not know.
+  runner_keys = [for k in [
+    { sid = "CallbackKey", env = "SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN", arn = var.tool_response_token_secret_arn, kms_key_arn = var.tool_response_token_kms_key_arn },
+    { sid = "RuntimeServiceToken", env = "RUNTIME_SERVICE_TOKEN", arn = var.runtime_service_token_secret_arn, kms_key_arn = var.runtime_service_token_kms_key_arn },
+  ] : merge(k, { region = split(":", k.arn)[3] }) if k.arn != ""]
+
+  # Those secrets, and each one's KMS key only through Secrets Manager.
+  callback_key_policy = length(local.runner_keys) == 0 ? null : jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = flatten([for k in local.runner_keys : [
       {
-        Sid      = "ReadCallbackKey"
+        Sid      = "Read${k.sid}"
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
-        Resource = var.tool_response_token_secret_arn
+        Resource = k.arn
       },
       {
-        Sid       = "DecryptCallbackKey"
+        Sid       = "Decrypt${k.sid}"
         Effect    = "Allow"
         Action    = "kms:Decrypt"
-        Resource  = var.tool_response_token_kms_key_arn
-        Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${local.callback_key_region}.${data.aws_partition.current.dns_suffix}" } }
+        Resource  = k.kms_key_arn
+        Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${k.region}.${data.aws_partition.current.dns_suffix}" } }
       },
-    ]
+    ]])
   })
 
   inline_policies = merge(
@@ -183,8 +190,7 @@ locals {
     no_proxy                     = local.no_proxy
     trusted_ca_certificates      = var.trusted_ca_certificates
     custom_ca_certificate        = var.custom_ca_certificate
-    callback_key_secret_arn      = var.tool_response_token_secret_arn
-    callback_key_region          = local.callback_key_region
+    runner_keys                  = local.runner_keys
   })
 }
 
@@ -364,6 +370,11 @@ resource "aws_launch_template" "this" {
     precondition {
       condition     = (var.tool_response_token_secret_arn == "") == (var.tool_response_token_kms_key_arn == "")
       error_message = "tool_response_token_secret_arn and tool_response_token_kms_key_arn go together: the instance role needs the KMS key to read the secret."
+    }
+
+    precondition {
+      condition     = (var.runtime_service_token_secret_arn == "") == (var.runtime_service_token_kms_key_arn == "")
+      error_message = "runtime_service_token_secret_arn and runtime_service_token_kms_key_arn go together: the instance role needs the KMS key to read the secret."
     }
 
     # 16 KB of user data is 21848 characters in base64.

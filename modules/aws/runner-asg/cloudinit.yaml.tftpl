@@ -16,7 +16,7 @@ packages:
 %{ if ecr_registry_host != "" ~}
   - amazon-ecr-credential-helper
 %{ endif ~}
-%{ if callback_key_secret_arn != "" ~}
+%{ if length(runner_keys) > 0 ~}
   - awscli-2
 %{ endif ~}
 write_files:
@@ -167,7 +167,7 @@ write_files:
       [Install]
       WantedBy=timers.target
 %{ endif ~}
-%{ if callback_key_secret_arn != "" ~}
+%{ if length(runner_keys) > 0 ~}
   - path: /usr/local/bin/callback-key.sh
     permissions: '0755'
     content: |
@@ -187,9 +187,11 @@ write_files:
       # system one.
       export AWS_CA_BUNDLE=/etc/pki/tls/certs/ca-bundle.crt
 %{ endif ~}
-      key=$(aws secretsmanager get-secret-value --region ${callback_key_region} --secret-id '${callback_key_secret_arn}' --query SecretString --output text)
+%{ for i, k in runner_keys ~}
+      key=$(aws secretsmanager get-secret-value --region ${k.region} --secret-id '${k.arn}' --query SecretString --output text)
       test -n "$key"
-      (umask 077; printf 'SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN=%s\n' "$key" > /opt/runner-go/callback.env.new)
+      (umask 077; printf '${k.env}=%s\n' "$key" ${i == 0 ? ">" : ">>"} /opt/runner-go/callback.env.new)
+%{ endfor ~}
       mv -f /opt/runner-go/callback.env.new /opt/runner-go/callback.env
 %{ endif ~}
   - path: /usr/local/bin/container-firewall.sh
@@ -299,7 +301,7 @@ write_files:
       # No "-": without the rules the runner does not start, and systemd retries.
       ExecStartPre=/usr/local/bin/container-firewall.sh
       ExecStartPre=/usr/local/bin/runner-pull.sh ${runner_image}
-%{ if callback_key_secret_arn != "" ~}
+%{ if length(runner_keys) > 0 ~}
       # No "-": without the callback key the runner does not start.
       ExecStartPre=/usr/local/bin/callback-key.sh
 %{ endif ~}
@@ -342,7 +344,7 @@ write_files:
         -v /opt/runner-go/ca:/opt/runner-go/ca:ro \
 %{ endif ~}
         --env-file /opt/runner-go/config.env \
-%{ if callback_key_secret_arn != "" ~}
+%{ if length(runner_keys) > 0 ~}
         --env-file /opt/runner-go/callback.env \
 %{ endif ~}
 %{ if http_proxy != "" ~}

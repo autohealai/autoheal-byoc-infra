@@ -274,7 +274,8 @@ with the AWS provider.
 | `api-server-jwt-secret`, `zitadel-master-key`, `auth-app-session-secret`, `first-admin-password` | Generated |
 | `oauth-encryption-key`, `oauth-state-signing-key` | Generated: base64 of 32 random bytes |
 | `tool-response-server-secret` | Generated: 64 letters and digits |
-| `runner-callback-token` | Generated: 64 letters and digits. The key a runner sends with each sandbox tool result it posts through the edge; the chart reads it only when `global.edge.runner.callback.enabled` is true. Also the `runner_callback_token` output. |
+| `runner-callback-token` | Generated: 64 letters and digits. The key a runner sends with each sandbox tool result it posts through the edge; chart 1.0.0-rc.22 and earlier read it only when `global.edge.runner.callback.enabled` is true, and later charts not at all. Also the `runner_callback_token` output. |
+| `runtime-service-token` | Generated: 64 letters and digits. The token a runner sends as a Bearer token with each sandbox tool result, on the runner load balancer's 8083 or through the edge; api-server-go checks it. Chart 1.0.0-rc.23 and later need it: api-server-go does not start without it. For `compositions/aws-runner`, the `runtime_service_token_secret` output. |
 | `redis-access-key`, `api-server-redis-url` | The AUTH token, generated for a Redis we create or `redis_auth_token`, when there is Redis. The URL is `rediss://:<token>@<host>:<port>/0`. |
 | `llm-api-key` | `llm_api_key`, when set. Not needed for Bedrock. |
 | `gateway-api-key`, `gateway-extra-headers` | `llm_gateway_api_key`, `llm_gateway_extra_headers`, when set; as in `compositions/azure` |
@@ -369,8 +370,9 @@ the chart pulls from your mirror, which must hold the images under `app/` and
 | `network` | `vpc_id`, `vpc_cidr_block`, `private_subnet_ids`, `data_subnet_ids`, `public_subnet_ids`. |
 | `runner_load_balancer` | `dns_name`, `temporal_address` (`<dns_name>:7233`), `tool_response_url` (`http://<dns_name>:8083/api/v1/internal/sandbox-tool-responses`) and `security_group_id` of the runner load balancer, for `compositions/aws-runner`. null without `runner_lb_enabled`. |
 | `observability` | `log_group_name`, `log_group_arn`, `prometheus_workspace_arn`, `prometheus_query_url` and `collector_role_arn`. null without `observability.enabled`. |
-| `runner_callback_secret` | `arn` of the secret entry `runner-callback-token` and `kms_key_arn` of the key that encrypts it. Pass it to `compositions/aws-runner` as `tool_response_token_secret`: the runner reads the key itself at each start. Not a secret. |
-| `runner_callback_token` | Sensitive. The callback key in the secret entry `runner-callback-token`, for a runner that posts sandbox tool results through the edge (the chart's `global.edge.runner.callback.enabled`) and is not built by `compositions/aws-runner`. |
+| `runner_callback_secret` | `arn` of the secret entry `runner-callback-token` and `kms_key_arn` of the key that encrypts it. Pass it to `compositions/aws-runner` as `tool_response_token_secret`, for chart 1.0.0-rc.22 and earlier: the runner reads the key itself at each start. Not a secret. |
+| `runner_callback_token` | Sensitive. The callback key in the secret entry `runner-callback-token`, for a runner that posts sandbox tool results through the edge (the chart's `global.edge.runner.callback.enabled`, chart 1.0.0-rc.22 and earlier) and is not built by `compositions/aws-runner`. |
+| `runtime_service_token_secret` | `arn` of the secret entry `runtime-service-token` and `kms_key_arn` of the key that encrypts it. Pass it to `compositions/aws-runner` as `runtime_service_token_secret`, for chart 1.0.0-rc.23 and later: the runner reads the token itself at each start. Not a secret. |
 
 `autoheal_values` keys:
 
@@ -435,6 +437,25 @@ on purpose:
    deleted, then the chart stops the collector.
 
 A brought log group or workspace is never deleted.
+
+## Upgrading from 5.0.x or 5.1.x
+
+5.2.0 adds the secret entry `runtime-service-token` and the
+`runtime_service_token_secret` output: the apply adds the token and its entry.
+From 5.0.x the plan also changes `global.infra.version` in `autoheal_values`,
+as 5.1.0 does. Chart 1.0.0-rc.23 and later need the entry, since api-server-go
+does not start without it, so apply in this order:
+
+1. This composition.
+2. `compositions/app` with chart 1.0.0-rc.23 or later.
+3. `compositions/aws-runner` 5.2.0 or later with the new `chart_version` and
+   `runtime_service_token_secret` from the new output, in one apply.
+
+Between steps 2 and 3 api-server-go refuses tool results from the runner,
+which does not send the token yet, so sandbox tool calls fail. Apply step 3
+right after step 2. `runner-callback-token`, its two outputs and the runner's
+`tool_response_token_secret` stay for chart 1.0.0-rc.22 and earlier; later
+charts do not read them.
 
 ## Upgrading from 4.x
 

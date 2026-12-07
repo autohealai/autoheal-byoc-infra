@@ -164,6 +164,8 @@ module "runner" {
   ecr_registry_host            = var.ecr_registry_host
   ecr_repository_prefix        = var.ecr_repository_prefix
 
-  tool_response_token_secret_arn  = try(var.tool_response_token_secret.arn, "")
-  tool_response_token_kms_key_arn = try(var.tool_response_token_secret.kms_key_arn, "")
+  tool_response_token_secret_arn    = try(var.tool_response_token_secret.arn, "")
+  tool_response_token_kms_key_arn   = try(var.tool_response_token_secret.kms_key_arn, "")
+  runtime_service_token_secret_arn  = try(var.runtime_service_token_secret.arn, "")
+  runtime_service_token_kms_key_arn = try(var.runtime_service_token_secret.kms_key_arn, "")
 }

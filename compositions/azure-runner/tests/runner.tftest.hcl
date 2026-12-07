@@ -647,6 +647,28 @@ run "tool_response_token_must_be_letters_and_digits" {
   expect_failures = [var.tool_response_token]
 }
 
+# The runtime service token goes to the runner load balancer on 8083 too, as
+# on Autoheal's hosted runners.
+run "runtime_service_token_on_the_load_balancer" {
+  command = plan
+
+  variables {
+    tool_response_url     = "http://10.40.15.253:8083/api/v1/internal/sandbox-tool-responses"
+    runtime_service_token = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01" # pragma: allowlist secret
+  }
+}
+
+run "runtime_service_token_must_be_letters_and_digits" {
+  command = plan
+
+  variables {
+    tool_response_url     = "http://10.40.15.253:8083/api/v1/internal/sandbox-tool-responses"
+    runtime_service_token = "too-short"
+  }
+
+  expect_failures = [var.runtime_service_token]
+}
+
 # The key would cross the network in plain text.
 run "tool_response_token_needs_https" {
   command = plan

@@ -74,7 +74,19 @@ resource "random_password" "runner_token" {
 # runner_token, so a leaked callback key cannot reach Temporal. Created on every
 # install like runner_token: the chart reads it only when the callback route is
 # on. The runner composition takes it from the runner_callback_token output.
+# Read by chart 1.0.0-rc.22 and earlier only; runtime_service_token replaces it.
 resource "random_password" "runner_callback_token" {
+  length  = 64
+  special = false
+}
+
+# Token every runner sends as RUNTIME_SERVICE_TOKEN (a Bearer token) with each
+# sandbox tool result, to the runner load balancer's 8083 or through the edge.
+# api-server-go checks it on its internal listener, and from chart
+# 1.0.0-rc.23 on it does not start without it. Kept apart from runner_token,
+# which the proxy checks for Temporal. Letters and digits, at least 32. The
+# runner composition takes it from the runtime_service_token output.
+resource "random_password" "runtime_service_token" {
   length  = 64
   special = false
 }
@@ -118,6 +130,7 @@ locals {
       "tool-response-server-secret",
       "runner-token",
       "runner-callback-token",
+      "runtime-service-token",
     ],
     local.redis_enabled ? ["redis-access-key", "api-server-redis-url"] : [],
     nonsensitive(var.llm_api_key != "") ? ["llm-api-key"] : [],
@@ -146,6 +159,7 @@ locals {
     "tool-response-server-secret" = random_password.tool_response_server_secret.result
     "runner-token"                = random_password.runner_token.result
     "runner-callback-token"       = random_password.runner_callback_token.result
+    "runtime-service-token"       = random_password.runtime_service_token.result
     "redis-access-key"            = local.redis_access_key
     "api-server-redis-url"        = local.api_server_redis_url
     "llm-api-key"                 = var.llm_api_key

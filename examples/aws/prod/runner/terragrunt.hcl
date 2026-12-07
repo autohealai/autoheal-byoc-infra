@@ -24,13 +24,15 @@ terraform {
   source = "git::https://github.com/autohealai/autoheal-byoc-infra.git//compositions/aws-runner?ref=v${local.v.infra_version}"
 }
 
-# The runner load balancer, the subnets and, through the edge, where the
-# callback key is. This unit reads nothing else from ../infra.
+# The runner load balancer, the subnets, where the runtime service token is
+# and, through the edge, where the callback key is. This unit reads nothing
+# else from ../infra.
 dependency "infra" {
   config_path = "../infra"
 
-  # An install still on 4.5.x has outputs but no runner_load_balancer, and one
-  # before 4.8.0 no runner_callback_secret. The plan
+  # An install still on 4.5.x has outputs but no runner_load_balancer, one
+  # before 4.8.0 no runner_callback_secret, and one before 5.2.0 no
+  # runtime_service_token_secret. The plan
   # uses these placeholders for what is missing (shallow); the apply always
   # uses the real outputs. They are private addresses so that the plan passes
   # its checks. Before ../infra is applied at all, the plan of this unit stops
@@ -47,6 +49,10 @@ dependency "infra" {
       arn         = "arn:aws:secretsmanager:us-west-2:111111111111:secret:pending-runner-callback-token-AAAAAA"
       kms_key_arn = "arn:aws:kms:us-west-2:111111111111:key/00000000-0000-0000-0000-000000000000"
     }
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:111111111111:secret:pending-runtime-service-token-AAAAAA"
+      kms_key_arn = "arn:aws:kms:us-west-2:111111111111:key/00000000-0000-0000-0000-000000000000"
+    }
   }
 }
 
@@ -60,9 +66,14 @@ inputs = {
   temporal_address  = dependency.infra.outputs.runner_load_balancer.temporal_address
   tool_response_url = dependency.infra.outputs.runner_load_balancer.tool_response_url
 
-  # Tool results through the edge on 443 instead, with the callback key the
-  # runner reads from Secrets Manager. Needs runner.callback.enabled in
-  # ../app/values-customer.yaml and a chart whose runner-go sends the key.
+  # The token the runner sends with each tool result, read from Secrets
+  # Manager before each start. api-server-go checks it on 8083 and through
+  # the edge alike. Chart 1.0.0-rc.23 and later need it.
+  runtime_service_token_secret = dependency.infra.outputs.runtime_service_token_secret
+
+  # Tool results through the edge on 443 instead. Needs runner.callback.enabled
+  # in ../app/values-customer.yaml. Chart 1.0.0-rc.16 to 1.0.0-rc.22 check the
+  # callback key there, which the runner reads from Secrets Manager too.
   # tool_response_url          = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
   # tool_response_token_secret = dependency.infra.outputs.runner_callback_secret
 

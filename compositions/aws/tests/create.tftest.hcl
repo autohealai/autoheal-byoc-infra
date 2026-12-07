@@ -217,9 +217,17 @@ run "everything_created" {
       "postgres-admin-password", "api-server-db-password", "agents-db-password", "temporal-db-password",
       "zitadel-db-password", "api-server-database-url", "api-server-jwt-secret", "zitadel-master-key",
       "auth-app-session-secret", "first-admin-password", "oauth-encryption-key", "oauth-state-signing-key",
-      "tool-response-server-secret", "runner-callback-token", "redis-access-key", "api-server-redis-url",
+      "tool-response-server-secret", "runner-callback-token", "runtime-service-token", "redis-access-key",
+      "api-server-redis-url",
     ])
     error_message = "Secret entries are wrong."
+  }
+
+  # api-server-go and runner-go read the runtime service token from an env
+  # file, as a Bearer token: letters and digits, at least 32.
+  assert {
+    condition     = random_password.runtime_service_token.length >= 32 && !random_password.runtime_service_token.special
+    error_message = "The runtime service token must be 32+ letters and digits."
   }
 
   # The chart's proxy refuses a callback key that is shorter than 32 or has

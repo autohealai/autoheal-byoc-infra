@@ -90,6 +90,9 @@ write_files:
 %{ if tool_response_token != "" ~}
       SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN=${tool_response_token}
 %{ endif ~}
+%{ if runtime_service_token != "" ~}
+      RUNTIME_SERVICE_TOKEN=${runtime_service_token}
+%{ endif ~}
 %{ if acr_name != "" ~}
   - path: /usr/local/bin/acr-login.sh
     permissions: '0755'

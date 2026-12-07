@@ -192,6 +192,93 @@ run "callback_key_adds_only_its_parts" {
   }
 }
 
+# The runtime service token alone (chart 1.0.0-rc.23 and later, on the runner
+# load balancer): the same parts as the callback key, and the token goes to
+# the env file as RUNTIME_SERVICE_TOKEN.
+run "runtime_service_token_adds_only_its_parts" {
+  command = plan
+
+  module {
+    source = "../../modules/aws/runner-asg"
+  }
+
+  variables {
+    runtime_service_token_secret_arn  = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+    runtime_service_token_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+  }
+
+  assert {
+    condition     = strcontains([for f in yamldecode(local.user_data).write_files : f.content if f.path == "/usr/local/bin/callback-key.sh"][0], "key=$(aws secretsmanager get-secret-value --region us-west-2 --secret-id 'arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl' --query SecretString --output text)\ntest -n \"$key\"\n(umask 077; printf 'RUNTIME_SERVICE_TOKEN=%s\\n' \"$key\" > /opt/runner-go/callback.env.new)\nmv -f /opt/runner-go/callback.env.new /opt/runner-go/callback.env\n")
+    error_message = "callback-key.sh reads the token and writes it as RUNTIME_SERVICE_TOKEN."
+  }
+
+  assert {
+    condition     = !strcontains(local.user_data, "SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN")
+    error_message = "Without the callback key there is no callback key line."
+  }
+
+  assert {
+    condition = replace(replace(replace(replace(local.user_data,
+      "/  - path: /usr/local/bin/callback-key\\.sh\n(    [^\n]*\n)+/", ""),
+      "  - awscli-2\n", ""),
+      "      # No \"-\": without the callback key the runner does not start.\n      ExecStartPre=/usr/local/bin/callback-key.sh\n", ""),
+    "        --env-file /opt/runner-go/callback.env \\\n", "") == file("tests/fixtures/cloud-init-default.yaml")
+    error_message = "The runtime service token adds the package, the script, its ExecStartPre and the env file, and nothing else."
+  }
+}
+
+# Both keys, for an upgrade from chart 1.0.0-rc.22: one script and one env file,
+# the callback key first. runner-go ignores the variable it does not know.
+run "both_keys_in_one_env_file" {
+  command = plan
+
+  module {
+    source = "../../modules/aws/runner-asg"
+  }
+
+  variables {
+    tool_response_token_secret_arn    = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runner-callback-token-AbCdEf"
+    tool_response_token_kms_key_arn   = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    runtime_service_token_secret_arn  = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+    runtime_service_token_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+  }
+
+  assert {
+    condition     = length(regexall("printf '[A-Z_]+=%s", [for f in yamldecode(local.user_data).write_files : f.content if f.path == "/usr/local/bin/callback-key.sh"][0])) == 2
+    error_message = "callback-key.sh writes both keys."
+  }
+
+  assert {
+    condition     = strcontains([for f in yamldecode(local.user_data).write_files : f.content if f.path == "/usr/local/bin/callback-key.sh"][0], "(umask 077; printf 'SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN=%s\\n' \"$key\" > /opt/runner-go/callback.env.new)\nkey=$(aws secretsmanager get-secret-value --region us-west-2 --secret-id 'arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl'")
+    error_message = "The callback key is written first, then the runtime service token."
+  }
+
+  assert {
+    condition     = strcontains([for f in yamldecode(local.user_data).write_files : f.content if f.path == "/usr/local/bin/callback-key.sh"][0], "(umask 077; printf 'RUNTIME_SERVICE_TOKEN=%s\\n' \"$key\" >> /opt/runner-go/callback.env.new)\nmv -f /opt/runner-go/callback.env.new /opt/runner-go/callback.env\n")
+    error_message = "The second key is appended, not written over the first."
+  }
+
+  assert {
+    condition     = length([for l in split("\n", [for f in yamldecode(local.user_data).write_files : f.content if f.path == "/etc/systemd/system/runner-go.service"][0]) : l if l == "ExecStartPre=/usr/local/bin/callback-key.sh"]) == 1
+    error_message = "One ExecStartPre reads both keys."
+  }
+}
+
+# The role needs the KMS key to read the token.
+run "runtime_service_token_needs_its_kms_key" {
+  command = plan
+
+  module {
+    source = "../../modules/aws/runner-asg"
+  }
+
+  variables {
+    runtime_service_token_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+  }
+
+  expect_failures = [aws_launch_template.this]
+}
+
 # Through the edge, with a proxy and private CAs: the script uses the proxy and
 # the system CA bundle, and sandboxes keep the app host.
 run "callback_key_through_the_edge" {

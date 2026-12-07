@@ -241,7 +241,8 @@ through the Key Vault CSI driver. No service pod mounts the vault, so
 | `oauth-state-signing-key` | Generated: base64 of 32 random bytes |
 | `tool-response-server-secret` | Generated: 64 letters and digits |
 | `runner-token` | Generated: 64 letters and digits. The key a runner outside the cluster sends to reach Temporal through the edge; the chart reads it only when `global.edge.runner.host` is set. Also the `runner_token` output. |
-| `runner-callback-token` | Generated: 64 letters and digits. The key a runner outside the cluster sends with each sandbox tool result it posts through the edge; the chart reads it only when `global.edge.runner.callback.enabled` is true. Also the `runner_callback_token` output. |
+| `runner-callback-token` | Generated: 64 letters and digits. The key a runner outside the cluster sends with each sandbox tool result it posts through the edge; chart 1.0.0-rc.22 and earlier read it only when `global.edge.runner.callback.enabled` is true, and later charts not at all. Also the `runner_callback_token` output. |
+| `runtime-service-token` | Generated: 64 letters and digits. The token a runner outside the cluster sends as a Bearer token with each sandbox tool result, on the runner load balancer's 8083 or through the edge; api-server-go checks it. Chart 1.0.0-rc.23 and later need it: api-server-go does not start without it. Also the `runtime_service_token` output. |
 | `redis-access-key`, `api-server-redis-url` | Read from Redis, when there is one. The URL is `rediss://:<key>@<host>:<port>/0`. |
 | `llm-api-key` | `llm_api_key`, when set. Not read when the chart's LLM gateway is on. |
 | `gateway-api-key` | `llm_gateway_api_key`, when set. The key of the customer's LLM gateway (`global.llm.gateway` in the chart). Needed for every gateway kind except `custom`; for a gateway that ignores it, such as Portkey OSS, any value. |
@@ -299,7 +300,8 @@ registry the chart pulls from `public.ecr.aws/e4h3h0d9`.
 | `required_cluster_owner_actions` | What the owner of a brought cluster does, as readable lines. Filled when `existing_aks_cluster_id` is set; the network path and DNS lines only for a cluster in another subscription, and the static IP, service endpoint and outbound address lines only on the public path. |
 | `network` | `vnet_id`, `vnet_name`, `resource_group_name`, `address_space` (the VNet of Postgres and the private endpoints, empty on the public path), `cluster_vnet_id` (the AKS subnet's VNet, the same VNet unless the cluster is in another subscription), `aks_subnet_id`, `private_endpoint_subnet_id`. For a brought VNet the VNet is not read, so `address_space` is empty. |
 | `runner_token` | Sensitive. The runner key in the vault entry `runner-token`. Pass it to `compositions/azure-runner` as `temporal_token`. |
-| `runner_callback_token` | Sensitive. The callback key in the vault entry `runner-callback-token`. Pass it to `compositions/azure-runner` as `tool_response_token`. |
+| `runner_callback_token` | Sensitive. The callback key in the vault entry `runner-callback-token`. Pass it to `compositions/azure-runner` as `tool_response_token`, for chart 1.0.0-rc.22 and earlier. |
+| `runtime_service_token` | Sensitive. The runtime service token in the vault entry `runtime-service-token`. Pass it to `compositions/azure-runner` as `runtime_service_token`, for chart 1.0.0-rc.23 and later. |
 
 `autoheal_values` keys:
 
@@ -332,8 +334,20 @@ zitadel.image.repository, zitadel.login.image.repository   the same
 zitadel.imageRegistry                                      copy of the login server, with a registry
 ```
 
-Only `runner_token` and `runner_callback_token` hold a secret, and both are
-marked sensitive.
+Only `runner_token`, `runner_callback_token` and `runtime_service_token` hold a
+secret, and all three are marked sensitive.
+
+## Upgrading from 5.0.x or 5.1.x
+
+5.2.0 adds the vault entry `runtime-service-token` and the
+`runtime_service_token` output: the apply adds two resources. From 5.0.x the
+plan also changes `global.infra.version` in `autoheal_values`, as 5.1.0 does.
+Chart 1.0.0-rc.23 and later need the entry, since api-server-go does not
+start without it, so apply this composition first, then `compositions/app`
+with the new chart, then a runner outside the cluster with the new
+`chart_version` and `runtime_service_token` (`compositions/azure-runner` 5.2.0
+or later). Between the app and the runner, api-server-go refuses the runner's
+tool results; apply the runner right after the app.
 
 ## Turning on observability
 

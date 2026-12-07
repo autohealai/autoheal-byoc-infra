@@ -301,6 +301,38 @@ run "callback_token_adds_its_line" {
   }
 }
 
+# The runtime service token, on the runner load balancer's 8083: one more line
+# in the root-only config.env, after the URL, and nothing else changes.
+run "runtime_service_token_adds_its_line" {
+  command = apply
+
+  module {
+    source = "../../modules/azure/runner-vmss"
+  }
+
+  variables {
+    temporal_host              = "198.51.100.7:7233"
+    temporal_server_name       = "temporal.autoheal.internal"
+    temporal_ca_certificate    = "-----BEGIN CERTIFICATE-----\nplaceholder-ca\n-----END CERTIFICATE-----\n"
+    tool_response_callback_url = "http://10.60.15.253:8083/api/v1/internal/sandbox-tool-responses"
+    runtime_service_token      = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01" # pragma: allowlist secret
+    sandbox_image              = "public.ecr.aws/e4h3h0d9/app/sandbox:chart-1.0.0-rc.12"
+    acr_name                   = "cracmeprodautoheal"
+  }
+
+  assert {
+    condition     = strcontains([for f in yamldecode(nonsensitive(local.cloud_init)).write_files : f.content if f.path == "/opt/runner-go/config.env"][0], "\nSANDBOX_TOOL_RESPONSE_CALLBACK_URL=http://10.60.15.253:8083/api/v1/internal/sandbox-tool-responses\nRUNTIME_SERVICE_TOKEN=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01\n") # pragma: allowlist secret
+    error_message = "The runtime service token goes to the root-only config.env as RUNTIME_SERVICE_TOKEN, after the URL."
+  }
+
+  assert {
+    condition = replace(nonsensitive(local.cloud_init),
+      "      RUNTIME_SERVICE_TOKEN=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01\n", # pragma: allowlist secret
+    "") == file("tests/fixtures/cloud-init-all-options.yaml")
+    error_message = "runtime_service_token adds its line and changes nothing else."
+  }
+}
+
 # Another range for the runner network.
 run "custom_runner_network" {
   command = apply

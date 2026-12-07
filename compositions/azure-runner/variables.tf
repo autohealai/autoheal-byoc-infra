@@ -185,6 +185,18 @@ variable "tool_response_token" {
   }
 }
 
+variable "runtime_service_token" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "The runtime service token: the runtime_service_token output of compositions/azure, the vault entry runtime-service-token. The runner sends it as RUNTIME_SERVICE_TOKEN (a Bearer token) with each tool result, to the runner load balancer on 8083 or through the edge. Chart 1.0.0-rc.23 and later need it whenever tool_response_url is set: api-server-go refuses tool results without it, and runner-go does not start without it. Empty for chart 1.0.0-rc.22 and earlier. It is in the VMs' custom data, which Azure never returns on read, and in this state."
+
+  validation {
+    condition     = var.runtime_service_token == "" || can(regex("^[A-Za-z0-9]{32,}$", var.runtime_service_token))
+    error_message = "runtime_service_token must be letters and digits, at least 32 of them: the runtime_service_token output of compositions/azure."
+  }
+}
+
 # ---------------------------------------------------------------------------
 # Image
 # ---------------------------------------------------------------------------

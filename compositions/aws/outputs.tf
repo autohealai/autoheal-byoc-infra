@@ -31,8 +31,12 @@
 #                              collector writes to, null unless
 #                              observability.enabled
 #   runner_callback_secret     where compositions/aws-runner reads the runner
-#                              callback key: its secret ARN and KMS key
+#                              callback key: its secret ARN and KMS key (chart
+#                              1.0.0-rc.22 and earlier)
 #   runner_callback_token      the runner callback key itself
+#   runtime_service_token_secret
+#                              where compositions/aws-runner reads the runtime
+#                              service token: its secret ARN and KMS key
 #
 # Only runner_callback_token holds a secret, and it is marked sensitive.
 
@@ -127,6 +131,14 @@ output "runner_callback_secret" {
   description = "Where a runner reads the callback key, for compositions/aws-runner as tool_response_token_secret: arn, the secret entry runner-callback-token, and kms_key_arn, the key that encrypts it. Not a secret."
   value = {
     arn         = module.secrets.secret_arns["runner-callback-token"]
+    kms_key_arn = local.kms_key_arns.secrets
+  }
+}
+
+output "runtime_service_token_secret" {
+  description = "Where a runner reads the runtime service token, for compositions/aws-runner as runtime_service_token_secret: arn, the secret entry runtime-service-token, and kms_key_arn, the key that encrypts it. The runner sends the token as RUNTIME_SERVICE_TOKEN with each sandbox tool result; chart 1.0.0-rc.23 and later refuse tool results without it. Not a secret."
+  value = {
+    arn         = module.secrets.secret_arns["runtime-service-token"]
     kms_key_arn = local.kms_key_arns.secrets
   }
 }

@@ -404,6 +404,88 @@ run "tool_results_through_the_edge" {
   }
 }
 
+# The runtime service token on the runner load balancer's 8083, as on
+# Autoheal's hosted runners: http is fine, since api-server-go checks the token
+# on its internal listener.
+run "runtime_service_token_on_the_load_balancer" {
+  command = plan
+
+  variables {
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+  }
+
+  assert {
+    condition = jsondecode(output.required_role_policies.inline_policies["callback-key"]) == {
+      Version = "2012-10-17"
+      Statement = [
+        {
+          Sid      = "ReadRuntimeServiceToken"
+          Effect   = "Allow"
+          Action   = "secretsmanager:GetSecretValue"
+          Resource = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+        },
+        {
+          Sid       = "DecryptRuntimeServiceToken"
+          Effect    = "Allow"
+          Action    = "kms:Decrypt"
+          Resource  = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+          Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.us-west-2.amazonaws.com" } }
+        },
+      ]
+    }
+    error_message = "The role may read that one secret, and decrypt with its key only through Secrets Manager."
+  }
+
+  assert {
+    condition     = strcontains(join("\n", output.required_network_owner_actions), "Secrets Manager (the secretsmanager endpoint of us-west-2), for the runtime service token")
+    error_message = "The network owner lets the runner reach Secrets Manager."
+  }
+}
+
+# Both keys through the edge, for an upgrade from chart 1.0.0-rc.22: the
+# callback key's statements stay as they were, and the token's are added.
+run "both_keys_through_the_edge" {
+  command = plan
+
+  variables {
+    tool_response_url = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+    tool_response_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runner-callback-token-AbCdEf"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+  }
+
+  assert {
+    condition     = [for s in jsondecode(output.required_role_policies.inline_policies["callback-key"]).Statement : s.Sid] == ["ReadCallbackKey", "DecryptCallbackKey", "ReadRuntimeServiceToken", "DecryptRuntimeServiceToken"]
+    error_message = "The callback key's statements come first and keep their names."
+  }
+
+  assert {
+    condition     = strcontains(join("\n", output.required_network_owner_actions), "Secrets Manager (the secretsmanager endpoint of us-west-2), for the callback key and the runtime service token")
+    error_message = "One Secrets Manager line names both keys."
+  }
+}
+
+run "runtime_service_token_secret_needs_a_key_arn" {
+  command = plan
+
+  variables {
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:alias/acme-prod-autoheal-secrets"
+    }
+  }
+
+  expect_failures = [var.runtime_service_token_secret]
+}
+
 # The key would cross the network in plain text.
 run "tool_response_token_secret_needs_https" {
   command = plan

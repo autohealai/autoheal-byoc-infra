@@ -6,6 +6,95 @@ All notable changes to this repo are documented here. Format follows
 
 ## [Unreleased]
 
+Chart 1.0.0-rc.23 and later check every sandbox tool result a runner posts
+against one shared token, the runtime service token, on the runner load
+balancer's 8083 and through the edge alike. api-server-go needs the vault or
+secret entry `runtime-service-token` to start, and runner-go 0.0.100 does not
+start without the token when it posts tool results. An install on 5.1.0 that
+keeps its inputs plans only the new token and its entry (from 5.0.x, also the
+contract version change of 5.1.0); runners that do not set the new input plan
+no change. The callback key (`runner-callback-token`, `tool_response_token`)
+stays for chart 1.0.0-rc.22 and earlier.
+
+Apply the infra unit first (the new entry). Then the order depends on where
+the runner posts tool results:
+- To the runner load balancer's 8083 (the AWS default): the runner unit, with
+  the new chart version and the token in one apply, then the app unit (chart
+  1.0.0-rc.23). The api-server-go of chart 1.0.0-rc.22 ignores the token, so
+  no tool result is refused.
+- Through the edge: the app and runner units right after each other. Tool
+  results are refused between the two applies in either order: the old proxy
+  wants the callback key, which the new runner no longer sends, and the new
+  api-server-go wants the token, which the old runner does not send.
+- Through Temporal (no `tool_response_url`, the Azure default): no token; any
+  order.
+
+On AWS the runner reads the token from Secrets Manager before each start. If
+its subnets have no route to Secrets Manager, or a brought KMS key does not
+let the instance role decrypt, runner-go does not start, and the EC2 health
+check does not replace the instance: check `systemctl status runner-go` after
+the runner apply. If the entry `runtime-service-token` already exists (added
+by hand for the chart), import it before the infra apply; the
+"Upgrading from 5.0.x or 5.1.x" sections of `compositions/aws` and
+`compositions/azure` give the commands.
+
+### Added
+- `compositions/aws` and `compositions/azure`: the generated token
+  `runtime_service_token` (64 letters and digits), written as the secret or
+  vault entry `runtime-service-token` on every install. On AWS the
+  `runtime_service_token_secret` output, the ARN of that entry and of the KMS
+  key that encrypts it (not a secret); on Azure the sensitive
+  `runtime_service_token` output.
+- `compositions/aws-runner` and `modules/aws/runner-asg`:
+  `runtime_service_token_secret` (in the module,
+  `runtime_service_token_secret_arn` and `runtime_service_token_kms_key_arn`).
+  Before each start the runner reads the token from Secrets Manager with the
+  instance role and writes it as `RUNTIME_SERVICE_TOKEN` to the same root-only
+  file as the callback key, so the token is never in the user data or the
+  state. The inline policy `callback-key` gets `GetSecretValue` on that secret
+  and `kms:Decrypt` on its key only through Secrets Manager (statements
+  `ReadRuntimeServiceToken` and `DecryptRuntimeServiceToken`), listed in
+  `required_role_policies` for a brought role. The KMS key ARN must be a key,
+  not an alias. Unlike the callback key it works with an `http://`
+  `tool_response_url` (the runner load balancer). Setting it rolls the
+  instances; an install that leaves it null plans no change.
+- `compositions/azure-runner` and `modules/azure/runner-vmss`:
+  `runtime_service_token`, written as `RUNTIME_SERVICE_TOKEN` to the runner's
+  root-only config file. It must be 32 or more letters and digits. Setting it
+  reimages the runner VMs; an install that leaves it empty plans no change.
+- `compositions/aws-runner` and `compositions/azure-runner`: plan checks. With
+  `chart_version` 1.0.0-rc.23 or later (or any version that is not
+  1.0.0-rc.N) and a `tool_response_url`, the plan stops without the runtime
+  service token, since that runner does not start without it. A
+  `runner_image_tag` skips the check. On AWS the plan also stops when
+  `runtime_service_token_secret` is set without a `tool_response_url`.
+- `compositions/aws`: the sensitive `runtime_service_token` output, for a
+  runner not built by `compositions/aws-runner`, as on Azure.
+- `examples/aws/prod/runner`: a placeholder for the new output and a commented
+  `runtime_service_token_secret` line, to uncomment with chart 1.0.0-rc.23.
+  `examples/azure/{split,split-public,split-istio}/runner`: a placeholder for
+  the new output and a commented `runtime_service_token` line next to
+  `tool_response_url`.
+
+### Changed
+- `modules/aws/runner-asg`: the callback key and the runtime service token go
+  through one script, one root-only file and one inline policy. An install
+  that sets only the callback key, or neither, renders the same user data and
+  policy as 5.1.0, comments included.
+- `modules/azure/runner-vmss`: `tool_response_token` and
+  `runtime_service_token` must be empty or 32 or more letters and digits,
+  since each is written as one line of an environment file.
+- `compositions/aws`: the `runner_callback_token` output description names
+  the charts that use it (1.0.0-rc.16 to 1.0.0-rc.22).
+- `compositions/aws`, `compositions/azure`, `compositions/aws-runner` and
+  `compositions/azure-runner` READMEs: the runtime service token, the upgrade
+  order per tool-result path, importing an entry that already exists (an
+  "Upgrading from 5.0.x or 5.1.x" section in `compositions/aws` and
+  `compositions/azure`), and the callback key marked as chart 1.0.0-rc.16 to
+  1.0.0-rc.22.
+
+## [5.1.0] - 2026-12-04
+
 Observability for Autoheal itself, off by default. With
 `observability = { enabled = true }` the AWS and Azure compositions create
 where the chart's collector sends Autoheal's own logs and metrics, and the

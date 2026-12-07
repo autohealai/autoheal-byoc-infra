@@ -72,10 +72,37 @@ The cloud-init is gzipped into the user data. EC2 takes at most 16 KB; with a
 proxy and a long block list the plain cloud-init can be larger, gzipped it is
 far smaller. The plan stops if even the gzipped one does not fit.
 
+### The runtime service token
+
+Chart 1.0.0-rc.23 and later check a token on every sandbox tool result, on the
+runner load balancer's 8083 and through the edge alike: api-server-go refuses a
+result without it, and the chart's runner-go does not start without it when
+`tool_response_url` is set. Set `runtime_service_token_secret` to the
+`runtime_service_token_secret` output of `compositions/aws` 5.2.0 or later: the
+secret entry `runtime-service-token` and its KMS key. The runner reads the
+token like the callback key below, from Secrets Manager with the instance role
+before each start, and sends it as a Bearer token. The `callback-key` inline
+policy gets the same two rights on that secret. It works over `http://` on
+8083 too, as on Autoheal's hosted runners. Leave it null for chart
+1.0.0-rc.22 and earlier.
+
+The plan stops when `chart_version` is 1.0.0-rc.23 or later and
+`tool_response_url` is set without the token (a `runner_image_tag` skips this
+check, since the tag no longer follows the chart), and when the token is set
+without `tool_response_url`: through Temporal the runner sends none.
+
+The runner then reads Secrets Manager before each start: its subnets need a
+route to the secretsmanager endpoint (listed in
+`required_network_owner_actions`), and a brought KMS key must let the
+instance role decrypt through Secrets Manager. A failed read keeps runner-go
+from starting. systemd retries, but the instance stays healthy to the EC2
+health check, so the group does not replace it: after an apply that sets the
+token, check `systemctl status runner-go` on a new instance.
+
 ### Tool results through the edge
 
 The runner can post sandbox tool results to the app host on 443 instead of the
-runner load balancer's 8083, which takes no key. Set
+runner load balancer's 8083, which takes no key up to chart 1.0.0-rc.22. Set
 `global.edge.runner.callback.enabled: true` in the chart values, then:
 
 - `tool_response_url = "https://<app host>/api/v1/internal/sandbox-tool-responses"`;
@@ -92,6 +119,11 @@ role). The plan stops on a secret with a URL that is not `https://`. The
 runner-go image must send the key, as the one for a chart with
 `global.edge.runner.callback` does; an older one sends none and every tool call
 fails with 401.
+
+The callback key is for chart 1.0.0-rc.22 and earlier. From chart 1.0.0-rc.23
+the proxy passes tool results on, and api-server-go checks the runtime service
+token instead: set `runtime_service_token_secret`, and
+`tool_response_token_secret` is no longer needed.
 
 ## Order
 
@@ -188,7 +220,8 @@ lets nothing in, apart from `ssh_ingress_cidr_blocks` on TCP 22. With
 | `tags` | `{}` | Tags on everything we create, such as those a company's policies require on instances. |
 | `temporal_address` | required | `<host>:<port>`: the `temporal_address` of the `runner_load_balancer` output of `compositions/aws`, such as `acme-prod-autoheal-runner-0123456789abcdef.elb.us-west-2.amazonaws.com:7233`. Must be private (see above). |
 | `tool_response_url` | `""` | Where the runner posts sandbox tool results: the `tool_response_url` of the same output, `http://<load balancer>:8083/api/v1/internal/sandbox-tool-responses`, as on Autoheal's hosted runners. Empty sends them through Temporal. Through the edge, `https://<app host>/api/v1/internal/sandbox-tool-responses` with `tool_response_token_secret`. An `http://` URL must be private like `temporal_address`; `https://` may be any host. |
-| `tool_response_token_secret` | `null` | The `runner_callback_secret` output of `compositions/aws`: `arn` of the secret that holds the callback key and `kms_key_arn` of its key. The runner reads the key at each start. Needs an `https://` `tool_response_url`. |
+| `tool_response_token_secret` | `null` | The `runner_callback_secret` output of `compositions/aws`: `arn` of the secret that holds the callback key and `kms_key_arn` of its key. The runner reads the key at each start. Needs an `https://` `tool_response_url`. Chart 1.0.0-rc.22 and earlier. |
+| `runtime_service_token_secret` | `null` | The `runtime_service_token_secret` output of `compositions/aws` 5.2.0 or later: `arn` of the secret that holds the runtime service token and `kms_key_arn` of its key. The runner reads the token at each start. Chart 1.0.0-rc.23 and later need it whenever `tool_response_url` is set, on `http://` or `https://`. |
 | `private_dns_domains` | `[]` | Domains whose names resolve only to private addresses, such as a Route 53 private zone (`acme.internal`). `temporal_address` and `tool_response_url` may use names under them. |
 | `sandbox_blocked_destinations` | `[]` | More destinations sandboxes may not reach over TCP, such as the VPC CIDR or the cluster API endpoint: IPv4 addresses, IPv4 CIDRs or DNS names. The hosts of `temporal_address` and an `http://` `tool_response_url` are always blocked. |
 | `chart_version` | required | The chart version of the app step. The image tag is `chart-<chart_version>`. |
@@ -231,10 +264,11 @@ lets nothing in, apart from `ssh_ingress_cidr_blocks` on TCP 22. With
 | `instance_profile_arn`, `iam_role_arn` | The instance profile, ours or brought, and our role (empty when brought). |
 | `subnet_cidrs` | The runner subnets' ranges, the source of the network rules. |
 | `required_network_owner_actions` | What the network owner must do, as readable lines. |
-| `required_role_policies` | What the instance role needs: `trust_policy`, `inline_policies` (`ecr-pull` pulls from `ecr_registry_host`, `callback-key` reads the callback key) and `managed_policy_arns` (`ssm`, and `additional_iam_policy_arns`). |
+| `required_role_policies` | What the instance role needs: `trust_policy`, `inline_policies` (`ecr-pull` pulls from `ecr_registry_host`, `callback-key` reads the runtime service token and the callback key, each when set) and `managed_policy_arns` (`ssm`, and `additional_iam_policy_arns`). |
 
 None of the outputs holds a secret, and neither does the state: the runner
-reads its only key, the callback key, from Secrets Manager at each start.
+reads its keys, the runtime service token and the callback key, from Secrets
+Manager at each start.
 
 ## Who runs it
 
@@ -272,18 +306,23 @@ dependency "infra" {
       tool_response_url = "http://10.255.255.254:8083/api/v1/internal/sandbox-tool-responses"
     }
     network = { private_subnet_ids = ["subnet-00000000000000000"] }
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:111111111111:secret:pending-runtime-service-token-AAAAAA"
+      kms_key_arn = "arn:aws:kms:us-west-2:111111111111:key/00000000-0000-0000-0000-000000000000"
+    }
   }
 }
 
 inputs = {
-  namespace         = "acme"
-  environment       = "prod"
-  account_id        = "111111111111"
-  region            = "us-west-2"
-  temporal_address  = dependency.infra.outputs.runner_load_balancer.temporal_address
-  tool_response_url = dependency.infra.outputs.runner_load_balancer.tool_response_url
-  subnet_ids        = dependency.infra.outputs.network.private_subnet_ids
-  chart_version     = local.v.chart_version
+  namespace                    = "acme"
+  environment                  = "prod"
+  account_id                   = "111111111111"
+  region                       = "us-west-2"
+  temporal_address             = dependency.infra.outputs.runner_load_balancer.temporal_address
+  tool_response_url            = dependency.infra.outputs.runner_load_balancer.tool_response_url
+  runtime_service_token_secret = dependency.infra.outputs.runtime_service_token_secret
+  subnet_ids                   = dependency.infra.outputs.network.private_subnet_ids
+  chart_version                = local.v.chart_version
 }
 ```
 
@@ -291,7 +330,9 @@ inputs = {
 no `runner_load_balancer` until the 4.6.0 infra apply with `runner_lb_enabled`,
 and without it the runner plan fails. The placeholders are private addresses so
 that plan passes its checks; the apply never uses them. With
-`runner_lb_enabled = false` the output is null and the runner plan stops.
+`runner_lb_enabled = false` the output is null and the runner plan stops. The
+same goes for `runtime_service_token_secret` on an upgrade from 5.0.x, until
+the 5.2.0 infra apply.
 
 ## Upgrading
 
@@ -301,6 +342,17 @@ instance refresh: with the defaults the group launches each new instance,
 waits for it, then stops the old one. A sandbox running on an old instance when it stops fails. The apply
 does not wait for the refresh; follow it with
 `aws autoscaling describe-instance-refreshes`.
+
+To chart 1.0.0-rc.23 or later, apply `compositions/aws` 5.2.0 or later first.
+With `tool_response_url` on the runner load balancer's 8083, apply this
+composition next, with the new `chart_version` and
+`runtime_service_token_secret` in one apply, then the app: the api-server-go
+of chart 1.0.0-rc.22 ignores the token, so no tool result is refused. Through
+the edge, apply the app and this composition right after each other: tool
+results are refused between the two applies in either order. See "Upgrading
+from 5.0.x or 5.1.x" in `compositions/aws`. The token adds a statement pair to
+the `callback-key` inline policy and changes the launch template, so the
+instances roll once.
 
 A new runner load balancer (another name, so another DNS name) changes the
 launch template and rolls the instances. The firewall follows address changes
@@ -320,13 +372,20 @@ lines, and the input checks (address, private domains, blocked destinations,
 images, subnets in two VPCs, a public address or name, an internet-facing load
 balancer, a load balancer of the same name elsewhere, an `http://` tool-result
 URL that is not private, a repository prefix without a registry, a
-`custom_ca_certificate` that is not PEM certificates only).
+`custom_ca_certificate` that is not PEM certificates only, chart 1.0.0-rc.23
+or later posting tool results without the runtime service token, which
+through Temporal or with `runner_image_tag` it may, and the token without a
+`tool_response_url`), and the
+`callback-key` policy for the callback key, the runtime service token and
+both.
 
 `tests/cloudinit.tftest.hcl` plans `modules/aws/runner-asg` against a mocked
 provider and compares its cloud-init with `tests/fixtures/`, once with the
 defaults and once with every option. The user data must be the gzipped
 cloud-init, it must set no TLS and an empty key, the block list must hold the
 runner load balancer, and a block list of 600 ranges with every option must
-still fit. `custom_ca_certificate` must add only its file and the CA folder
+still fit. The callback key and the runtime service token must each add only
+the AWS CLI, `callback-key.sh`, its `ExecStartPre` and the env file, and both
+share one script and file. `custom_ca_certificate` must add only its file and the CA folder
 mount, stay out of the host's trust store, and stop the plan when the user
 data would no longer fit.

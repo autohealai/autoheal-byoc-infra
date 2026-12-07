@@ -31,10 +31,17 @@
 #                              collector writes to, null unless
 #                              observability.enabled
 #   runner_callback_secret     where compositions/aws-runner reads the runner
-#                              callback key: its secret ARN and KMS key
+#                              callback key: its secret ARN and KMS key (chart
+#                              1.0.0-rc.22 and earlier)
 #   runner_callback_token      the runner callback key itself
+#   runtime_service_token_secret
+#                              where compositions/aws-runner reads the runtime
+#                              service token: its secret ARN and KMS key
+#   runtime_service_token      the runtime service token itself, for a runner
+#                              not built by compositions/aws-runner
 #
-# Only runner_callback_token holds a secret, and it is marked sensitive.
+# Only runner_callback_token and runtime_service_token hold a secret, and both
+# are marked sensitive.
 
 output "autoheal_values" {
   description = "Infra values for the Autoheal chart (global.infra facts, suggestions, and the Temporal and Zitadel copies). Pass to compositions/app as infra_values."
@@ -131,8 +138,22 @@ output "runner_callback_secret" {
   }
 }
 
+output "runtime_service_token_secret" {
+  description = "Where a runner reads the runtime service token, for compositions/aws-runner as runtime_service_token_secret: arn, the secret entry runtime-service-token, and kms_key_arn, the key that encrypts it. The runner sends the token as RUNTIME_SERVICE_TOKEN with each sandbox tool result; chart 1.0.0-rc.23 and later refuse tool results without it. Not a secret."
+  value = {
+    arn         = module.secrets.secret_arns["runtime-service-token"]
+    kms_key_arn = local.kms_key_arns.secrets
+  }
+}
+
+output "runtime_service_token" {
+  description = "The runtime service token, also in the secret entry runtime-service-token, for a runner not built by compositions/aws-runner: it sends the token as RUNTIME_SERVICE_TOKEN with each sandbox tool result, to the runner load balancer's 8083 or through the edge. compositions/aws-runner takes runtime_service_token_secret instead and never sees the value. Sensitive: shown only with terraform output -raw runtime_service_token."
+  value       = random_password.runtime_service_token.result
+  sensitive   = true
+}
+
 output "runner_callback_token" {
-  description = "The runner callback key, also in the secret entry runner-callback-token: the key a runner sends as SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN when it posts sandbox tool results through the edge (the chart's global.edge.runner.callback.enabled). Pass it to compositions/aws-runner as tool_response_token. Sensitive: shown only with terraform output -raw runner_callback_token."
+  description = "The runner callback key, also in the secret entry runner-callback-token, for a runner not built by compositions/aws-runner: it sends the key as SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN when it posts sandbox tool results through the edge (the chart's global.edge.runner.callback.enabled, chart 1.0.0-rc.16 to 1.0.0-rc.22). compositions/aws-runner takes runner_callback_secret as tool_response_token_secret instead. Sensitive: shown only with terraform output -raw runner_callback_token."
   value       = random_password.runner_callback_token.result
   sensitive   = true
 }

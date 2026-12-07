@@ -46,7 +46,7 @@ variables {
   region            = "us-west-2"
   namespace         = "acme"
   environment       = "prod"
-  chart_version     = "1.0.0"
+  chart_version     = "1.0.0-rc.22"
   subnet_ids        = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
   temporal_address  = "acme-prod-autoheal-runner-0123456789abcdef.elb.us-west-2.amazonaws.com:7233"
   tool_response_url = "http://acme-prod-autoheal-runner-0123456789abcdef.elb.us-west-2.amazonaws.com:8083/api/v1/internal/sandbox-tool-responses"
@@ -402,6 +402,149 @@ run "tool_results_through_the_edge" {
     condition     = strcontains(join("\n", output.required_network_owner_actions), "Secrets Manager (the secretsmanager endpoint of us-west-2), for the callback key")
     error_message = "The network owner lets the runner reach Secrets Manager."
   }
+}
+
+# The runtime service token on the runner load balancer's 8083, as on
+# Autoheal's hosted runners: http is fine, since api-server-go checks the token
+# on its internal listener.
+run "runtime_service_token_on_the_load_balancer" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.23"
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+  }
+
+  assert {
+    condition = jsondecode(output.required_role_policies.inline_policies["callback-key"]) == {
+      Version = "2012-10-17"
+      Statement = [
+        {
+          Sid      = "ReadRuntimeServiceToken"
+          Effect   = "Allow"
+          Action   = "secretsmanager:GetSecretValue"
+          Resource = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+        },
+        {
+          Sid       = "DecryptRuntimeServiceToken"
+          Effect    = "Allow"
+          Action    = "kms:Decrypt"
+          Resource  = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+          Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.us-west-2.amazonaws.com" } }
+        },
+      ]
+    }
+    error_message = "The role may read that one secret, and decrypt with its key only through Secrets Manager."
+  }
+
+  assert {
+    condition     = strcontains(join("\n", output.required_network_owner_actions), "Secrets Manager (the secretsmanager endpoint of us-west-2), for the runtime service token")
+    error_message = "The network owner lets the runner reach Secrets Manager."
+  }
+}
+
+# Both keys through the edge, for an upgrade from chart 1.0.0-rc.22: the
+# callback key's statements stay as they were, and the token's are added.
+run "both_keys_through_the_edge" {
+  command = plan
+
+  variables {
+    tool_response_url = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+    tool_response_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runner-callback-token-AbCdEf"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+  }
+
+  assert {
+    condition     = [for s in jsondecode(output.required_role_policies.inline_policies["callback-key"]).Statement : s.Sid] == ["ReadCallbackKey", "DecryptCallbackKey", "ReadRuntimeServiceToken", "DecryptRuntimeServiceToken"]
+    error_message = "The callback key's statements come first and keep their names."
+  }
+
+  assert {
+    condition     = strcontains(join("\n", output.required_network_owner_actions), "Secrets Manager (the secretsmanager endpoint of us-west-2), for the callback key and the runtime service token")
+    error_message = "One Secrets Manager line names both keys."
+  }
+}
+
+run "runtime_service_token_secret_needs_a_key_arn" {
+  command = plan
+
+  variables {
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:alias/acme-prod-autoheal-secrets"
+    }
+  }
+
+  expect_failures = [var.runtime_service_token_secret]
+}
+
+# The runner of chart 1.0.0-rc.23 and later does not start without the token
+# when it posts tool results.
+run "chart_rc23_needs_the_runtime_service_token" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.23"
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
+}
+
+run "chart_1_0_0_needs_the_runtime_service_token" {
+  command = plan
+
+  variables {
+    chart_version     = "1.0.0"
+    tool_response_url = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
+}
+
+# Tool results through Temporal need no token.
+run "chart_rc23_through_temporal_needs_no_token" {
+  command = plan
+
+  variables {
+    chart_version     = "1.0.0-rc.23"
+    tool_response_url = ""
+  }
+}
+
+# A pinned runner_image_tag is not tied to chart_version, so the chart check
+# does not apply.
+run "pinned_runner_image_tag_skips_the_chart_check" {
+  command = plan
+
+  variables {
+    chart_version    = "1.0.0-rc.23"
+    runner_image_tag = "chart-1.0.0-rc.22"
+  }
+}
+
+# A token with no URL goes nowhere: tool results would go through Temporal.
+run "runtime_service_token_secret_needs_a_url" {
+  command = plan
+
+  variables {
+    chart_version     = "1.0.0-rc.23"
+    tool_response_url = ""
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
 }
 
 # The key would cross the network in plain text.

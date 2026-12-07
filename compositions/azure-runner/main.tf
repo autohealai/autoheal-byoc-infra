@@ -62,6 +62,11 @@ locals {
 
   runner_image = "${var.runner_image}:${var.runner_image_tag != "" ? var.runner_image_tag : "chart-${var.chart_version}"}"
 
+  # The runner of chart 1.0.0-rc.23 and later does not start without the
+  # runtime service token when it posts tool results. 1.0.0-rc.1 to
+  # 1.0.0-rc.22 do without it; any other version, such as 1.0.0, needs it.
+  chart_needs_runtime_token = try(tonumber(regex("^1\\.0\\.0-rc\\.([0-9]+)$", var.chart_version)[0]) >= 23, true)
+
   # The ACR name, from its resource ID. With acr_id the VMs always log in to
   # it, even when runner_image is public: runner-go pulls the sandbox image the
   # chart names, which comes from the same registry as the app images.
@@ -130,6 +135,10 @@ resource "terraform_data" "validate_inputs" {
       condition     = nonsensitive(var.tool_response_token == "") || startswith(var.tool_response_url, "https://")
       error_message = "tool_response_token is set but tool_response_url is not an https:// URL, so the key would cross the network in plain text, or go nowhere. Set tool_response_url to https://<app host>/api/v1/internal/sandbox-tool-responses, or leave the key empty for the runner load balancer on 8083."
     }
+    precondition {
+      condition     = var.tool_response_url == "" || var.runner_image_tag != "" || !local.chart_needs_runtime_token || nonsensitive(var.runtime_service_token != "")
+      error_message = "Chart ${var.chart_version} needs the runtime service token whenever tool_response_url is set: its runner does not start without it, and api-server-go refuses tool results without it. Set runtime_service_token to the runtime_service_token output of compositions/azure 5.2.0 or later, or leave tool_response_url empty to send tool results through Temporal (the default)."
+    }
   }
 }
 
@@ -161,6 +170,7 @@ module "runner" {
   custom_ca_certificate      = var.custom_ca_certificate
   tool_response_callback_url = var.tool_response_url
   tool_response_token        = var.tool_response_token
+  runtime_service_token      = var.runtime_service_token
   temporal_ip                = var.temporal_ip
   runner_network_cidr        = var.runner_network_cidr
   runner_image               = local.runner_image

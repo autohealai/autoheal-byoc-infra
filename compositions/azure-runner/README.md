@@ -85,6 +85,22 @@ a private IPv4 address. The plan stops on a public address, and on a host name,
 which could resolve to a public one. The runner VNet needs a private connection
 to the cluster's VNet. The same goes for an `http://` `tool_response_url`.
 
+### The runtime service token
+
+Chart 1.0.0-rc.23 and later check a token on every sandbox tool result, on the
+runner load balancer's 8083 and through the edge alike: api-server-go refuses a
+result without it, and the chart's runner-go does not start without it when
+`tool_response_url` is set. Set `runtime_service_token` to the
+`runtime_service_token` output of `compositions/azure` 5.2.0 or later (the
+vault entry `runtime-service-token`). The runner sends it as a Bearer token. It
+goes to the root-only `/opt/runner-go/config.env` through the VMs' custom data,
+like `tool_response_token`, and works over `http://` on 8083 too. Leave it
+empty for chart 1.0.0-rc.22 and earlier, and with no `tool_response_url` (the
+default): tool results through Temporal need no token. The plan stops when
+`chart_version` is 1.0.0-rc.23 or later and `tool_response_url` is set without
+the token (a `runner_image_tag` skips this check, since the tag no longer
+follows the chart).
+
 ### Tool results through the edge
 
 The runner can post sandbox tool results to the app host on 443 instead of
@@ -102,6 +118,11 @@ URL that is not `https://`, where the key would cross the network in plain
 text. The runner-go image must send the key, as the one for a chart with
 `global.edge.runner.callback` does; an older one sends none and every tool call
 fails with 401.
+
+The callback key is for chart 1.0.0-rc.22 and earlier. From chart 1.0.0-rc.23
+the proxy passes tool results on, and api-server-go checks the runtime service
+token instead: set `runtime_service_token`, and `tool_response_token` is no
+longer needed.
 
 ### On a Temporal VM
 
@@ -187,7 +208,8 @@ one on the subnet if your policy needs it; the runner needs no inbound rule.
 | `temporal_ip` | `""` | The `temporal_ip` output of `compositions/azure-temporal`. Puts runner-go on its own Docker network and keeps other containers off TCP 7233 to that IP. Needs `temporal_tls`. An IP in `temporal_address` must be this one. Empty changes nothing on the VMs. |
 | `runner_network_cidr` | `172.31.255.240/28` | With `temporal_ip`, the range of runner-go's own Docker network. Change it when it overlaps the VNet, a route the runner uses, or Docker's default bridge. |
 | `tool_response_url` | `""` | Empty sends tool results through Temporal. Through the edge, `https://<app host>/api/v1/internal/sandbox-tool-responses` with `tool_response_token`. With the runner load balancers it may be `http://<address>:8083/api/v1/internal/sandbox-tool-responses`. An `http://` URL must be a private IPv4 address; `https://` may be any host. |
-| `tool_response_token` | `""` | Sensitive. The callback key: the `runner_callback_token` output of `compositions/azure`. Needs an `https://` `tool_response_url`. Letters and digits, at least 32. |
+| `tool_response_token` | `""` | Sensitive. The callback key: the `runner_callback_token` output of `compositions/azure`. Needs an `https://` `tool_response_url`. Letters and digits, at least 32. Chart 1.0.0-rc.22 and earlier. |
+| `runtime_service_token` | `""` | Sensitive. The runtime service token: the `runtime_service_token` output of `compositions/azure` 5.2.0 or later. Chart 1.0.0-rc.23 and later need it whenever `tool_response_url` is set, on `http://` or `https://`. Letters and digits, at least 32. |
 | `chart_version` | required | The chart version of the app step. The image tag is `chart-<chart_version>`. |
 | `runner_image` | `public.ecr.aws/e4h3h0d9/app/runner-go` | Repository, without a tag or digest. For your ACR copy, also set `acr_id`. |
 | `runner_image_tag` | `""` | Overrides `chart-<chart_version>`. |
@@ -213,9 +235,9 @@ one on the subnet if your policy needs it; the runner needs no inbound rule.
 | `required_network_owner_actions` | What the network owner must do, as readable lines. |
 | `required_role_assignments` | The AcrPull grant, only with `acr_id` and `create_role_assignments = false`. |
 
-None of the outputs holds a secret. `temporal_token`, `tool_response_token` and
-a generated SSH private key are in the state, and the two keys are in the VMs'
-custom data, which Azure never returns on read.
+None of the outputs holds a secret. `temporal_token`, `tool_response_token`,
+`runtime_service_token` and a generated SSH private key are in the state, and
+the three keys are in the VMs' custom data, which Azure never returns on read.
 
 ## Who runs it
 
@@ -263,9 +285,20 @@ the apply updates and reimages each VM in place (the azurerm features
 `roll_instances_when_required` and `reimage_on_manual_upgrade`, both on by
 default). A sandbox running on a VM during the reimage fails.
 
-Setting or changing `temporal_ip`, `custom_ca_certificate`, `tool_response_url`
-or `tool_response_token` changes the custom data, so it reimages the VMs the
-same way. Leaving them empty does not.
+Setting or changing `temporal_ip`, `custom_ca_certificate`, `tool_response_url`,
+`tool_response_token` or `runtime_service_token` changes the custom data, so it
+reimages the VMs the same way. Leaving them empty does not.
+
+To chart 1.0.0-rc.23 or later, apply `compositions/azure` 5.2.0 or later
+first. With no `tool_response_url` (the default) the runner needs no token:
+apply the app and this composition with the new `chart_version` in any order.
+With `tool_response_url` on the runner load balancer's 8083, apply this
+composition next, with the new `chart_version` and `runtime_service_token` in
+one apply, then the app: the api-server-go of chart 1.0.0-rc.22 ignores the
+token, so no tool result is refused. Through the edge, apply the app and this
+composition right after each other: tool results are refused between the two
+applies in either order. See "Upgrading from 5.0.x or 5.1.x" in
+`compositions/azure`.
 
 ## Tests
 
@@ -281,7 +314,9 @@ name, the tool-result URL, the network owner's lines, the AcrPull grant listed
 instead of made, and the input checks (address, URL, images, server name,
 resource IDs, address space, a public address or a host name without TLS, an
 `http://` tool-result URL that is not a private address, the key with and
-without TLS, the key's characters, the CA, a resource group or subnet in
+without TLS, the key's characters, the runtime service token on the runner
+load balancer and its characters, the token with chart 1.0.0-rc.23 and later
+and through Temporal, the CA, a resource group or subnet in
 another subscription, `temporal_ip` without TLS, not matching the address, or
 not an IPv4 address, and custom CAs that hold a private key, a CRL, a
 certificate on one line, a byte-order mark or more than 40,000 characters).
@@ -293,4 +328,5 @@ template, once with the defaults and once with every option. Without
 `temporal_ip` it must match byte for byte, and the custom data must be its
 base64. With `temporal_ip` it must add the runner network and the 7233 rule and
 nothing else. With `custom_ca_certificate` it must add `custom-ca.pem`, and the
-CA folder mount when no Temporal CA brings it, and nothing else.
+CA folder mount when no Temporal CA brings it, and nothing else. The runtime
+service token must add its one line to `config.env`, and nothing else.

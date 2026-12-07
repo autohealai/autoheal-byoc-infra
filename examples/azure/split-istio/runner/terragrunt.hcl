@@ -47,13 +47,15 @@ dependency "infra" {
 
   # Before ../infra is applied there are no outputs yet, and an install still
   # on 4.0.x has outputs but no runner_token (before 4.8.0, no
-  # runner_callback_token). The plan uses this placeholder
-  # for what is missing (shallow); the apply always uses the real key.
+  # runner_callback_token, and before 5.2.0 no runtime_service_token). The plan
+  # uses these placeholders for what is missing (shallow); the apply always
+  # uses the real keys.
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
   mock_outputs_merge_strategy_with_state  = "shallow"
   mock_outputs = {
     runner_token          = "pendingpendingpendingpendingpending"
     runner_callback_token = "pendingpendingpendingpendingpending"
+    runtime_service_token = "pendingpendingpendingpendingpending"
   }
 }
 
@@ -74,10 +76,11 @@ inputs = {
   temporal_token   = dependency.infra.outputs.runner_token
 
   # Tool results through the gateway on 443 instead of through Temporal. Needs
-  # global.edge.runner.callback.enabled in ../app/values-customer.yaml and chart
-  # 1.0.0-rc.16 or later, whose runner-go sends the callback key.
-  # tool_response_url   = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
-  # tool_response_token = dependency.infra.outputs.runner_callback_token
+  # global.edge.runner.callback.enabled in ../app/values-customer.yaml. Chart
+  # 1.0.0-rc.23 and later check the runtime service token there; chart
+  # 1.0.0-rc.16 to 1.0.0-rc.22 the callback key (tool_response_token) instead.
+  # tool_response_url     = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+  # runtime_service_token = dependency.infra.outputs.runtime_service_token
 
   # The CA of the certificate the runner sees on runner.autoheal.acme.example,
   # when a private CA signed it: the same file as edge_ca_certificate in

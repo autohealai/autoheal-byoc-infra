@@ -278,8 +278,8 @@ run "loadbalancer_defaults" {
       "postgres-admin-password", "api-server-db-password", "agents-db-password", "temporal-db-password",
       "zitadel-db-password", "api-server-database-url", "api-server-jwt-secret", "zitadel-master-key",
       "auth-app-session-secret", "first-admin-password", "oauth-encryption-key", "oauth-state-signing-key",
-      "tool-response-server-secret", "runner-token", "runner-callback-token", "redis-access-key",
-      "api-server-redis-url",
+      "tool-response-server-secret", "runner-token", "runner-callback-token", "runtime-service-token",
+      "redis-access-key", "api-server-redis-url",
     ])
     error_message = "The default vault entries are written."
   }
@@ -305,6 +305,12 @@ run "loadbalancer_defaults" {
   assert {
     condition     = random_password.runner_callback_token.length >= 32 && !random_password.runner_callback_token.special
     error_message = "The runner callback key must be 32+ letters and digits."
+  }
+
+  # And for the runtime service token, which runners send as a Bearer token.
+  assert {
+    condition     = random_password.runtime_service_token.length >= 32 && !random_password.runtime_service_token.special
+    error_message = "The runtime service token must be 32+ letters and digits."
   }
 
   # Only the chart's hook service account reads the vault.

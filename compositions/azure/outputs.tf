@@ -19,9 +19,12 @@
 #                              brought
 #   runner_token               the runner key, for compositions/azure-runner
 #   runner_callback_token      the runner callback key, for compositions/azure-runner
+#                              (chart 1.0.0-rc.22 and earlier)
+#   runtime_service_token      the runtime service token, for
+#                              compositions/azure-runner
 #
-# Only runner_token and runner_callback_token hold a secret, and both are marked
-# sensitive.
+# Only runner_token, runner_callback_token and runtime_service_token hold a
+# secret, and all three are marked sensitive.
 
 output "autoheal_values" {
   description = "Infra values for the Autoheal chart (global.infra facts, suggestions, and the Temporal and Zitadel copies). Pass to compositions/app as infra_values."
@@ -111,5 +114,11 @@ output "runner_token" {
 output "runner_callback_token" {
   description = "The runner callback key, also in the vault entry runner-callback-token: the key a runner outside the cluster sends as SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN when it posts sandbox tool results through the edge (the chart's global.edge.runner.callback.enabled). Pass it to compositions/azure-runner as tool_response_token. Sensitive: shown only with terraform output -raw runner_callback_token."
   value       = random_password.runner_callback_token.result
+  sensitive   = true
+}
+
+output "runtime_service_token" {
+  description = "The runtime service token, also in the vault entry runtime-service-token: the token a runner outside the cluster sends as RUNTIME_SERVICE_TOKEN with each sandbox tool result, to the runner load balancer's 8083 or through the edge. Chart 1.0.0-rc.23 and later refuse tool results without it. Pass it to compositions/azure-runner as runtime_service_token. Sensitive: shown only with terraform output -raw runtime_service_token."
+  value       = random_password.runtime_service_token.result
   sensitive   = true
 }

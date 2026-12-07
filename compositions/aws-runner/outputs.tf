@@ -14,8 +14,9 @@
 #   required_role_policies          what the instance role needs, for a role a
 #                                   central team creates
 #
-# None of them holds a secret. With tool_response_token_secret the runner reads
-# its callback key from Secrets Manager at each start; the key is not in state.
+# None of them holds a secret. With runtime_service_token_secret (and
+# tool_response_token_secret) the runner reads its keys from Secrets Manager at
+# each start; the keys are not in state.
 
 locals {
   # The ports the runner dials on the Temporal address: Temporal, and the
@@ -29,11 +30,20 @@ locals {
 
   subnets_text = "The runner subnets (${join(", ", local.subnet_cidrs)})"
 
+  # The keys the runner reads from Secrets Manager, by the region of each
+  # secret.
+  key_secret_regions = {
+    for what, s in {
+      "the callback key"          = var.tool_response_token_secret
+      "the runtime service token" = var.runtime_service_token_secret
+    } : what => split(":", s.arn)[3] if s != null
+  }
+
   # What the instances call besides Temporal and the tool-result listener.
   outbound_targets = concat(
     ["the image registry (${split("/", local.runner_image)[0]})"],
     var.ssm_enabled ? ["SSM Session Manager (the ssm, ssmmessages and ec2messages endpoints of ${var.region})"] : [],
-    var.tool_response_token_secret != null ? ["Secrets Manager (the secretsmanager endpoint of ${split(":", var.tool_response_token_secret.arn)[3]}), for the callback key"] : [],
+    length(local.key_secret_regions) > 0 ? ["Secrets Manager (the secretsmanager endpoint of ${join(" and ", distinct(values(local.key_secret_regions)))}), for ${join(" and ", keys(local.key_secret_regions))}"] : [],
     ["the git hosts and the endpoints the tools call"],
   )
 

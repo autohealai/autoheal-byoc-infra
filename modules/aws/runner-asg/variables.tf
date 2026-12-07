@@ -282,7 +282,7 @@ variable "additional_inline_policies" {
 
   validation {
     condition     = length(setintersection(keys(var.additional_inline_policies), ["ecr-pull", "callback-key"])) == 0
-    error_message = "additional_inline_policies may not use the names ecr-pull or callback-key: the module writes them from ecr_registry_host and tool_response_token_secret_arn."
+    error_message = "additional_inline_policies may not use the names ecr-pull or callback-key: the module writes them from ecr_registry_host, tool_response_token_secret_arn and runtime_service_token_secret_arn."
   }
 }
 
@@ -329,6 +329,28 @@ variable "tool_response_token_secret_arn" {
   validation {
     condition     = var.tool_response_token_secret_arn == "" || can(regex("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$", var.tool_response_token_secret_arn))
     error_message = "tool_response_token_secret_arn must be empty or a Secrets Manager secret ARN."
+  }
+}
+
+variable "runtime_service_token_secret_arn" {
+  type        = string
+  default     = ""
+  description = "ARN of the Secrets Manager secret that holds the runtime service token: the secret entry runtime-service-token of compositions/aws. Before each runner start the instance reads it with the instance role and writes it to a root-only file as RUNTIME_SERVICE_TOKEN, so the token is never in the user data. runner-go sends it as a Bearer token with each tool result, to the runner load balancer or through the edge; chart 1.0.0-rc.23 and later refuse tool results without it. Needs runtime_service_token_kms_key_arn. Empty sends no token."
+
+  validation {
+    condition     = var.runtime_service_token_secret_arn == "" || can(regex("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$", var.runtime_service_token_secret_arn))
+    error_message = "runtime_service_token_secret_arn must be empty or a Secrets Manager secret ARN."
+  }
+}
+
+variable "runtime_service_token_kms_key_arn" {
+  type        = string
+  default     = ""
+  description = "ARN of the KMS key that encrypts runtime_service_token_secret_arn. The instance role may decrypt with it only through Secrets Manager. Needed with runtime_service_token_secret_arn."
+
+  validation {
+    condition     = var.runtime_service_token_kms_key_arn == "" || can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$", var.runtime_service_token_kms_key_arn))
+    error_message = "runtime_service_token_kms_key_arn must be empty or a KMS key ARN (key/..., not an alias)."
   }
 }
 

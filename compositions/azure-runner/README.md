@@ -290,7 +290,10 @@ Setting or changing `temporal_ip`, `custom_ca_certificate`, `tool_response_url`,
 reimages the VMs the same way. Leaving them empty does not.
 
 To chart 1.0.0-rc.23 or later, apply `compositions/azure` 5.2.0 or later
-first. With no `tool_response_url` (the default) the runner needs no token:
+first. With the Temporal VM, apply `compositions/azure-temporal` 5.2.1 or
+later and reimage its VM next: this runner reads the sandbox worker deployment
+before it becomes the current version, and the 5.2.0 gate refuses that. With
+no `tool_response_url` (the default) the runner needs no token:
 apply the app and this composition with the new `chart_version` in any order.
 With `tool_response_url` on the runner load balancer's 8083, apply this
 composition next, with the new `chart_version` and `runtime_service_token` in

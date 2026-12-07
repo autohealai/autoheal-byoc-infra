@@ -329,6 +329,23 @@ az vmss reimage -g "$RG" -n "$VMSS" --instance-ids "$ID"
 The reimage keeps the VM, its IP and its identity, and runs cloud-init again.
 Running workflows wait and go on; their state is in Postgres.
 
+### To chart 1.0.0-rc.23
+
+Apply this composition at 5.2.1 or later and reimage the VM before the runner
+moves to chart 1.0.0-rc.23. Its runner-go (0.0.100) reads the sandbox worker
+deployment and its versions (`DescribeWorkerDeployment`,
+`DescribeWorkerDeploymentVersion`) before it sets itself as the current
+version. The 5.2.0 list does not open those calls, so the gate answers 401, the
+old build stays current with no runner polling for it, and new sandboxes wait
+until they time out. The runner keeps trying, so if it moved first it becomes
+current a minute or two after the reimage. The longer list changes nothing for an older runner.
+
+If you set `runner_allowed_methods` yourself, add the two calls to it. To
+check after the runner apply, the access log on the VM (`journalctl -u
+temporal-edge`) shows no 401 for the runner key, and the current version of
+the worker deployment `sandbox` in the namespace `runners` is the new runner-go
+version.
+
 Keys and certificates rotate without a reimage. The gate accepts the two
 newest enabled versions of each key entry, and reads the entries every 5
 minutes:

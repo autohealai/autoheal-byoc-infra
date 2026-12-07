@@ -309,6 +309,12 @@ run "files_and_guard" {
     condition     = contains(var.runner_allowed_methods, "SetWorkerDeploymentCurrentVersion") && !contains(var.runner_allowed_methods, "TerminateWorkflowExecution")
     error_message = "The default runner list must hold SetWorkerDeploymentCurrentVersion and not TerminateWorkflowExecution."
   }
+  # runner-go 0.0.100 reads the deployment and its versions before it sets
+  # itself current; a 401 on either leaves the old build current.
+  assert {
+    condition     = contains(var.runner_allowed_methods, "DescribeWorkerDeployment") && contains(var.runner_allowed_methods, "DescribeWorkerDeploymentVersion")
+    error_message = "The default runner list must hold DescribeWorkerDeployment and DescribeWorkerDeploymentVersion (runner-go 0.0.100 and later)."
+  }
   assert {
     condition     = [for f in yamldecode(nonsensitive(local.cloud_init)).write_files : split("\n", trimspace(f.content)) if f.path == "/etc/temporal-edge/denied-methods"][0] == tolist(["RegisterNamespace", "UpdateNamespace", "DeprecateNamespace", "StartBatchOperation", "DeleteWorkflowExecution", "DeleteWorkerDeployment", "DeleteWorkerDeploymentVersion"])
     error_message = "denied-methods must list the seven calls refused for every key, and not TerminateWorkflowExecution or SetWorkerDeploymentCurrentVersion."

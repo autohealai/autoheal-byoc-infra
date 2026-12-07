@@ -9,8 +9,8 @@
 # Generated once and kept across upgrades: the per-service database passwords,
 # the JWT signing key, the Zitadel master key, the auth session secret, the first
 # admin password, the OAuth encryption and state signing keys, the tool response
-# server secret, the runner callback key, and the Aurora admin password and
-# Redis AUTH token of the clusters we create. Connection strings that carry a
+# server secret, the runner callback key, the runtime service token, and the
+# Aurora admin password and Redis AUTH token of the clusters we create. Connection strings that carry a
 # password are rebuilt when the host or the password changes; the password is
 # URL-encoded.
 #

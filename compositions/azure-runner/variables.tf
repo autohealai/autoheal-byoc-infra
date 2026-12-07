@@ -165,7 +165,7 @@ variable "runner_network_cidr" {
 variable "tool_response_url" {
   type        = string
   default     = ""
-  description = "URL the runner posts sandbox tool results to, set as SANDBOX_TOOL_RESPONSE_CALLBACK_URL. Empty, the default, sends tool results through Temporal, so the runner needs nothing but temporal_address. Through the edge on 443 it is https://<app host>/api/v1/internal/sandbox-tool-responses, with tool_response_token and the chart's global.edge.runner.callback.enabled. With the chart's runner load balancers it may be http://<address>:8083/api/v1/internal/sandbox-tool-responses. An http:// URL must be a private IPv4 address; https:// may be any host."
+  description = "URL the runner posts sandbox tool results to, set as SANDBOX_TOOL_RESPONSE_CALLBACK_URL. Empty, the default, sends tool results through Temporal, so the runner needs nothing but temporal_address. Through the edge on 443 it is https://<app host>/api/v1/internal/sandbox-tool-responses, with the chart's global.edge.runner.callback.enabled. With the chart's runner load balancers it may be http://<address>:8083/api/v1/internal/sandbox-tool-responses. With either URL, chart 1.0.0-rc.23 and later need runtime_service_token; on the edge, chart 1.0.0-rc.16 to 1.0.0-rc.22 need tool_response_token. An http:// URL must be a private IPv4 address; https:// may be any host."
 
   validation {
     condition     = var.tool_response_url == "" || can(regex("^https?://[^\\s/:]+(:[0-9]{1,5})?(/[^\\s]*)?$", var.tool_response_url))
@@ -177,7 +177,7 @@ variable "tool_response_token" {
   type        = string
   default     = ""
   sensitive   = true
-  description = "The runner callback key: the runner_callback_token output of compositions/azure, the vault entry runner-callback-token. The runner sends it with each tool result (SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN), and the chart's proxy refuses tool results through the edge without it. Needs an https:// tool_response_url. Empty for the runner load balancer on 8083, which takes no key. It is in the VMs' custom data, which Azure never returns on read, and in this state."
+  description = "The runner callback key: the runner_callback_token output of compositions/azure, the vault entry runner-callback-token. The runner sends it with each tool result (SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN). Chart 1.0.0-rc.16 to 1.0.0-rc.22 need it through the edge: the chart's proxy refuses tool results there without it. Chart 1.0.0-rc.23 and later no longer read it and check runtime_service_token instead. Needs an https:// tool_response_url. Empty for the runner load balancer on 8083, which takes no key. It is in the VMs' custom data, which Azure never returns on read, and in this state."
 
   validation {
     condition     = var.tool_response_token == "" || can(regex("^[A-Za-z0-9]{32,}$", var.tool_response_token))

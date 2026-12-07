@@ -8,7 +8,8 @@
 # Generated once and kept across upgrades: the per-service database passwords,
 # the JWT signing key, the Zitadel master key, the auth session secret, the first
 # admin password, the OAuth encryption and state signing keys, the tool
-# response server secret, the runner key and the runner callback key.
+# response server secret, the runner key, the runner callback key and the
+# runtime service token.
 # Connection strings that carry a password are rebuilt when the host or the
 # password changes; the password is URL-encoded.
 #

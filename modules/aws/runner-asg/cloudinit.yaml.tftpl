@@ -172,7 +172,7 @@ write_files:
     permissions: '0755'
     content: |
       #!/usr/bin/env bash
-      # Write the callback key runner-go sends with each tool result to a
+      # Write ${runner_keys_text} runner-go sends with each tool result to a
       # root-only file, read from Secrets Manager with the instance role, so
       # the key is never in the user data. It runs before each runner start,
       # so a changed key reaches the runner on its next restart. A failed read
@@ -302,7 +302,7 @@ write_files:
       ExecStartPre=/usr/local/bin/container-firewall.sh
       ExecStartPre=/usr/local/bin/runner-pull.sh ${runner_image}
 %{ if length(runner_keys) > 0 ~}
-      # No "-": without the callback key the runner does not start.
+      # No "-": without ${runner_keys_text} the runner does not start.
       ExecStartPre=/usr/local/bin/callback-key.sh
 %{ endif ~}
       # --group-add <docker-gid>: the runner container runs as uid/gid 1000

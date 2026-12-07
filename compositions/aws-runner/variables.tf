@@ -82,7 +82,7 @@ variable "tool_response_token_secret" {
     kms_key_arn = string
   })
   default     = null
-  description = "Where the runner reads the callback key: the runner_callback_secret output of compositions/aws, the secret entry runner-callback-token and the KMS key that encrypts it. The instance role may read that secret, and decrypt with that key only through Secrets Manager. Before each start the runner reads the key and sends it as SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN with each tool result; the chart's proxy refuses tool results through the edge without it. The key is never in the user data or this state. Needs an https:// tool_response_url. Null sends no key, as for the runner load balancer on 8083."
+  description = "Where the runner reads the callback key: the runner_callback_secret output of compositions/aws, the secret entry runner-callback-token and the KMS key that encrypts it. The instance role may read that secret, and decrypt with that key only through Secrets Manager. Before each start the runner reads the key and sends it as SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN with each tool result. Chart 1.0.0-rc.16 to 1.0.0-rc.22 need it through the edge: the chart's proxy refuses tool results there without it. Chart 1.0.0-rc.23 and later no longer read it and check runtime_service_token_secret instead. The key is never in the user data or this state. Needs an https:// tool_response_url. Null sends no key, as for the runner load balancer on 8083."
 
   validation {
     condition = var.tool_response_token_secret == null || (

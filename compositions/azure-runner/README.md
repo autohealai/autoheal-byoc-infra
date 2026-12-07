@@ -95,7 +95,11 @@ result without it, and the chart's runner-go does not start without it when
 vault entry `runtime-service-token`). The runner sends it as a Bearer token. It
 goes to the root-only `/opt/runner-go/config.env` through the VMs' custom data,
 like `tool_response_token`, and works over `http://` on 8083 too. Leave it
-empty for chart 1.0.0-rc.22 and earlier.
+empty for chart 1.0.0-rc.22 and earlier, and with no `tool_response_url` (the
+default): tool results through Temporal need no token. The plan stops when
+`chart_version` is 1.0.0-rc.23 or later and `tool_response_url` is set without
+the token (a `runner_image_tag` skips this check, since the tag no longer
+follows the chart).
 
 ### Tool results through the edge
 
@@ -285,10 +289,16 @@ Setting or changing `temporal_ip`, `custom_ca_certificate`, `tool_response_url`,
 `tool_response_token` or `runtime_service_token` changes the custom data, so it
 reimages the VMs the same way. Leaving them empty does not.
 
-To chart 1.0.0-rc.23 or later, apply `compositions/azure` 5.2.0 or later and
-the app first, then this composition with the new `chart_version` and
-`runtime_service_token` in one apply. Between the app and this apply
-api-server-go refuses the runner's tool results.
+To chart 1.0.0-rc.23 or later, apply `compositions/azure` 5.2.0 or later
+first. With no `tool_response_url` (the default) the runner needs no token:
+apply the app and this composition with the new `chart_version` in any order.
+With `tool_response_url` on the runner load balancer's 8083, apply this
+composition next, with the new `chart_version` and `runtime_service_token` in
+one apply, then the app: the api-server-go of chart 1.0.0-rc.22 ignores the
+token, so no tool result is refused. Through the edge, apply the app and this
+composition right after each other: tool results are refused between the two
+applies in either order. See "Upgrading from 5.0.x or 5.1.x" in
+`compositions/azure`.
 
 ## Tests
 
@@ -305,7 +315,8 @@ instead of made, and the input checks (address, URL, images, server name,
 resource IDs, address space, a public address or a host name without TLS, an
 `http://` tool-result URL that is not a private address, the key with and
 without TLS, the key's characters, the runtime service token on the runner
-load balancer and its characters, the CA, a resource group or subnet in
+load balancer and its characters, the token with chart 1.0.0-rc.23 and later
+and through Temporal, the CA, a resource group or subnet in
 another subscription, `temporal_ip` without TLS, not matching the address, or
 not an IPv4 address, and custom CAs that hold a private key, a CRL, a
 certificate on one line, a byte-order mark or more than 40,000 characters).

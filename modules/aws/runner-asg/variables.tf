@@ -282,7 +282,7 @@ variable "additional_inline_policies" {
 
   validation {
     condition     = length(setintersection(keys(var.additional_inline_policies), ["ecr-pull", "callback-key"])) == 0
-    error_message = "additional_inline_policies may not use the names ecr-pull or callback-key: the module writes them from ecr_registry_host and tool_response_token_secret_arn."
+    error_message = "additional_inline_policies may not use the names ecr-pull or callback-key: the module writes them from ecr_registry_host, tool_response_token_secret_arn and runtime_service_token_secret_arn."
   }
 }
 

@@ -108,7 +108,12 @@ variable "tool_response_token" {
   type        = string
   default     = ""
   sensitive   = true
-  description = "Key the runner sends with each tool result it posts (SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN): the vault entry runner-callback-token that the chart's proxy checks on the edge's tool-result route. Written to a root-only file on the VMs. Empty sends none."
+  description = "Key the runner sends with each tool result it posts (SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN): the vault entry runner-callback-token that the chart's proxy checks on the edge's tool-result route (chart 1.0.0-rc.16 to 1.0.0-rc.22). Written to a root-only file on the VMs. Empty sends none."
+
+  validation {
+    condition     = var.tool_response_token == "" || can(regex("^[A-Za-z0-9]{32,}$", var.tool_response_token))
+    error_message = "tool_response_token must be letters and digits, at least 32 of them: it is written as one line of an environment file."
+  }
 }
 
 variable "runtime_service_token" {
@@ -116,6 +121,11 @@ variable "runtime_service_token" {
   default     = ""
   sensitive   = true
   description = "Token the runner sends as a Bearer token with each tool result it posts (RUNTIME_SERVICE_TOKEN): the vault entry runtime-service-token that api-server-go checks on its internal listener, to the runner load balancer on 8083 or through the edge. Chart 1.0.0-rc.23 and later need it whenever tool_response_callback_url is set. Written to a root-only file on the VMs. Empty sends none."
+
+  validation {
+    condition     = var.runtime_service_token == "" || can(regex("^[A-Za-z0-9]{32,}$", var.runtime_service_token))
+    error_message = "runtime_service_token must be letters and digits, at least 32 of them: it is written as one line of an environment file."
+  }
 }
 
 variable "temporal_ip" {

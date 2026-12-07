@@ -125,11 +125,17 @@ locals {
   # The keys runner-go reads before each start (callback-key.sh), each from
   # its own secret, by the variable runner-go reads it as. The callback key is
   # for chart 1.0.0-rc.22 and earlier, the runtime service token for 1.0.0-rc.23
-  # and later; runner-go ignores the one it does not know.
+  # and later; runner-go ignores the one it does not know. The script, the env
+  # file and the inline policy keep their callback-key names for both, so a
+  # runner with the callback key alone renders as in 5.1.0 and does not roll.
   runner_keys = [for k in [
     { sid = "CallbackKey", env = "SANDBOX_TOOL_RESPONSE_CALLBACK_TOKEN", arn = var.tool_response_token_secret_arn, kms_key_arn = var.tool_response_token_kms_key_arn },
     { sid = "RuntimeServiceToken", env = "RUNTIME_SERVICE_TOKEN", arn = var.runtime_service_token_secret_arn, kms_key_arn = var.runtime_service_token_kms_key_arn },
   ] : merge(k, { region = split(":", k.arn)[3] }) if k.arn != ""]
+
+  # How the user data's comments name those keys. With the callback key alone
+  # they read "the callback key", as in 5.1.0, for the same reason.
+  runner_keys_text = join(" and ", [for k in local.runner_keys : k.sid == "CallbackKey" ? "the callback key" : "the runtime service token"])
 
   # Those secrets, and each one's KMS key only through Secrets Manager.
   callback_key_policy = length(local.runner_keys) == 0 ? null : jsonencode({
@@ -169,9 +175,14 @@ locals {
     var.no_proxy,
   ))))
 
-  # What sandboxes may not reach: the runner load balancer, which takes no key,
-  # and any more destinations given. An https:// tool-result host is the edge,
-  # which checks the callback key and serves the app, so sandboxes keep it.
+  # What sandboxes may not reach: the runner load balancer, whose Temporal
+  # takes no key, and any more destinations given. An https:// tool-result host
+  # is the edge, which serves the app and checks a key on tool results (the
+  # runtime service token in api-server-go from chart 1.0.0-rc.23, the callback
+  # key in the chart's proxy before), so sandboxes keep it. The runtime service
+  # token opens every internal route of api-server-go on 8083, not only tool
+  # results, so it stays in the root-only file callback-key.sh writes, which
+  # sandboxes never see.
   sandbox_blocked_destinations = distinct(compact(concat(
     [local.temporal_hostname, startswith(var.tool_response_callback_url, "https://") ? "" : local.tool_response_host],
     var.sandbox_blocked_destinations,
@@ -191,6 +202,7 @@ locals {
     trusted_ca_certificates      = var.trusted_ca_certificates
     custom_ca_certificate        = var.custom_ca_certificate
     runner_keys                  = local.runner_keys
+    runner_keys_text             = local.runner_keys_text
   })
 }
 

@@ -86,10 +86,23 @@ policy gets the same two rights on that secret. It works over `http://` on
 8083 too, as on Autoheal's hosted runners. Leave it null for chart
 1.0.0-rc.22 and earlier.
 
+The plan stops when `chart_version` is 1.0.0-rc.23 or later and
+`tool_response_url` is set without the token (a `runner_image_tag` skips this
+check, since the tag no longer follows the chart), and when the token is set
+without `tool_response_url`: through Temporal the runner sends none.
+
+The runner then reads Secrets Manager before each start: its subnets need a
+route to the secretsmanager endpoint (listed in
+`required_network_owner_actions`), and a brought KMS key must let the
+instance role decrypt through Secrets Manager. A failed read keeps runner-go
+from starting. systemd retries, but the instance stays healthy to the EC2
+health check, so the group does not replace it: after an apply that sets the
+token, check `systemctl status runner-go` on a new instance.
+
 ### Tool results through the edge
 
 The runner can post sandbox tool results to the app host on 443 instead of the
-runner load balancer's 8083, which takes no key. Set
+runner load balancer's 8083, which takes no key up to chart 1.0.0-rc.22. Set
 `global.edge.runner.callback.enabled: true` in the chart values, then:
 
 - `tool_response_url = "https://<app host>/api/v1/internal/sandbox-tool-responses"`;
@@ -330,12 +343,16 @@ waits for it, then stops the old one. A sandbox running on an old instance when 
 does not wait for the refresh; follow it with
 `aws autoscaling describe-instance-refreshes`.
 
-To chart 1.0.0-rc.23 or later, apply `compositions/aws` 5.2.0 or later and the
-app first, then this composition with the new `chart_version` and
-`runtime_service_token_secret` in one apply (see "Upgrading from 5.0.x or
-5.1.x" in `compositions/aws`). Between the app and this apply api-server-go
-refuses the runner's tool results. The token adds a statement pair to the `callback-key`
-inline policy and changes the launch template, so the instances roll once.
+To chart 1.0.0-rc.23 or later, apply `compositions/aws` 5.2.0 or later first.
+With `tool_response_url` on the runner load balancer's 8083, apply this
+composition next, with the new `chart_version` and
+`runtime_service_token_secret` in one apply, then the app: the api-server-go
+of chart 1.0.0-rc.22 ignores the token, so no tool result is refused. Through
+the edge, apply the app and this composition right after each other: tool
+results are refused between the two applies in either order. See "Upgrading
+from 5.0.x or 5.1.x" in `compositions/aws`. The token adds a statement pair to
+the `callback-key` inline policy and changes the launch template, so the
+instances roll once.
 
 A new runner load balancer (another name, so another DNS name) changes the
 launch template and rolls the instances. The firewall follows address changes
@@ -355,7 +372,10 @@ lines, and the input checks (address, private domains, blocked destinations,
 images, subnets in two VPCs, a public address or name, an internet-facing load
 balancer, a load balancer of the same name elsewhere, an `http://` tool-result
 URL that is not private, a repository prefix without a registry, a
-`custom_ca_certificate` that is not PEM certificates only), and the
+`custom_ca_certificate` that is not PEM certificates only, chart 1.0.0-rc.23
+or later posting tool results without the runtime service token, which
+through Temporal or with `runner_image_tag` it may, and the token without a
+`tool_response_url`), and the
 `callback-key` policy for the callback key, the runtime service token and
 both.
 

@@ -343,11 +343,38 @@ secret, and all three are marked sensitive.
 `runtime_service_token` output: the apply adds two resources. From 5.0.x the
 plan also changes `global.infra.version` in `autoheal_values`, as 5.1.0 does.
 Chart 1.0.0-rc.23 and later need the entry, since api-server-go does not
-start without it, so apply this composition first, then `compositions/app`
-with the new chart, then a runner outside the cluster with the new
-`chart_version` and `runtime_service_token` (`compositions/azure-runner` 5.2.0
-or later). Between the app and the runner, api-server-go refuses the runner's
-tool results; apply the runner right after the app.
+start without it, so apply this composition first. The order of the other
+units depends on where a runner outside the cluster posts tool results:
+
+- No `tool_response_url`, the default of `compositions/azure-runner`: tool
+  results go through Temporal and the runner needs no token. Apply
+  `compositions/app` with the new chart and the runner with the new
+  `chart_version`, in any order.
+- `tool_response_url` on the runner load balancer's 8083: apply the runner
+  first, with the new `chart_version` and `runtime_service_token`
+  (`compositions/azure-runner` 5.2.0 or later), then `compositions/app`. The
+  api-server-go of chart 1.0.0-rc.22 ignores the token, so no tool result is
+  refused on the way.
+- An `https://` `tool_response_url` (through the edge): apply the app and the
+  runner right after each other, in either order. Chart 1.0.0-rc.22's proxy
+  wants the callback key, which the new runner no longer sends, and chart
+  1.0.0-rc.23 wants the token, which the old runner does not send, so tool
+  results are refused between the two applies.
+
+If the apply fails because the vault already has `runtime-service-token`
+(added by hand, as the chart's upgrade note allows), import it and apply
+again:
+
+```sh
+ID=$(az keyvault secret show --vault-name <vault> --name runtime-service-token --query id -o tsv)
+terragrunt import 'azurerm_key_vault_secret.entry["runtime-service-token"]' "$ID"
+terragrunt apply
+```
+
+A soft-deleted entry needs no import: the provider recovers it. The apply
+writes the generated token as a new version of the entry. If the app already
+runs chart 1.0.0-rc.23 or later, restart api-server-go once the chart's
+secrets sync has copied it, then apply the runner.
 
 ## Turning on observability
 

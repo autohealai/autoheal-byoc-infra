@@ -178,6 +178,11 @@ run "callback_key_adds_only_its_parts" {
   }
 
   assert {
+    condition     = startswith([for f in yamldecode(local.user_data).write_files : f.content if f.path == "/usr/local/bin/callback-key.sh"][0], "#!/usr/bin/env bash\n# Write the callback key runner-go sends with each tool result to a\n")
+    error_message = "With the callback key alone the script reads as in 5.1.0, so those runners do not roll."
+  }
+
+  assert {
     condition     = [for l in split("\n", [for f in yamldecode(local.user_data).write_files : f.content if f.path == "/etc/systemd/system/runner-go.service"][0]) : l if startswith(l, "ExecStartPre=")][3] == "ExecStartPre=/usr/local/bin/callback-key.sh"
     error_message = "The key is read last before each start, and a failed read fails the start."
   }
@@ -218,10 +223,15 @@ run "runtime_service_token_adds_only_its_parts" {
   }
 
   assert {
+    condition     = startswith([for f in yamldecode(local.user_data).write_files : f.content if f.path == "/usr/local/bin/callback-key.sh"][0], "#!/usr/bin/env bash\n# Write the runtime service token runner-go sends with each tool result to a\n")
+    error_message = "The script's comment names the token, not the callback key."
+  }
+
+  assert {
     condition = replace(replace(replace(replace(local.user_data,
       "/  - path: /usr/local/bin/callback-key\\.sh\n(    [^\n]*\n)+/", ""),
       "  - awscli-2\n", ""),
-      "      # No \"-\": without the callback key the runner does not start.\n      ExecStartPre=/usr/local/bin/callback-key.sh\n", ""),
+      "      # No \"-\": without the runtime service token the runner does not start.\n      ExecStartPre=/usr/local/bin/callback-key.sh\n", ""),
     "        --env-file /opt/runner-go/callback.env \\\n", "") == file("tests/fixtures/cloud-init-default.yaml")
     error_message = "The runtime service token adds the package, the script, its ExecStartPre and the env file, and nothing else."
   }
@@ -261,6 +271,11 @@ run "both_keys_in_one_env_file" {
   assert {
     condition     = length([for l in split("\n", [for f in yamldecode(local.user_data).write_files : f.content if f.path == "/etc/systemd/system/runner-go.service"][0]) : l if l == "ExecStartPre=/usr/local/bin/callback-key.sh"]) == 1
     error_message = "One ExecStartPre reads both keys."
+  }
+
+  assert {
+    condition     = strcontains(local.user_data, "      # No \"-\": without the callback key and the runtime service token the runner does not start.\n      ExecStartPre=/usr/local/bin/callback-key.sh\n")
+    error_message = "The ExecStartPre comment names both keys."
   }
 }
 

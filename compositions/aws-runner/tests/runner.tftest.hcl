@@ -46,7 +46,7 @@ variables {
   region            = "us-west-2"
   namespace         = "acme"
   environment       = "prod"
-  chart_version     = "1.0.0"
+  chart_version     = "1.0.0-rc.22"
   subnet_ids        = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
   temporal_address  = "acme-prod-autoheal-runner-0123456789abcdef.elb.us-west-2.amazonaws.com:7233"
   tool_response_url = "http://acme-prod-autoheal-runner-0123456789abcdef.elb.us-west-2.amazonaws.com:8083/api/v1/internal/sandbox-tool-responses"
@@ -411,6 +411,7 @@ run "runtime_service_token_on_the_load_balancer" {
   command = plan
 
   variables {
+    chart_version = "1.0.0-rc.23"
     runtime_service_token_secret = {
       arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
       kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
@@ -484,6 +485,66 @@ run "runtime_service_token_secret_needs_a_key_arn" {
   }
 
   expect_failures = [var.runtime_service_token_secret]
+}
+
+# The runner of chart 1.0.0-rc.23 and later does not start without the token
+# when it posts tool results.
+run "chart_rc23_needs_the_runtime_service_token" {
+  command = plan
+
+  variables {
+    chart_version = "1.0.0-rc.23"
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
+}
+
+run "chart_1_0_0_needs_the_runtime_service_token" {
+  command = plan
+
+  variables {
+    chart_version     = "1.0.0"
+    tool_response_url = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
+}
+
+# Tool results through Temporal need no token.
+run "chart_rc23_through_temporal_needs_no_token" {
+  command = plan
+
+  variables {
+    chart_version     = "1.0.0-rc.23"
+    tool_response_url = ""
+  }
+}
+
+# A pinned runner_image_tag is not tied to chart_version, so the chart check
+# does not apply.
+run "pinned_runner_image_tag_skips_the_chart_check" {
+  command = plan
+
+  variables {
+    chart_version    = "1.0.0-rc.23"
+    runner_image_tag = "chart-1.0.0-rc.22"
+  }
+}
+
+# A token with no URL goes nowhere: tool results would go through Temporal.
+run "runtime_service_token_secret_needs_a_url" {
+  command = plan
+
+  variables {
+    chart_version     = "1.0.0-rc.23"
+    tool_response_url = ""
+    runtime_service_token_secret = {
+      arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme-prod-autoheal/runtime-service-token-GhIjKl"
+      kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/0123abcd-4567-89ef-0123-456789abcdef"
+    }
+  }
+
+  expect_failures = [terraform_data.validate_inputs]
 }
 
 # The key would cross the network in plain text.

@@ -209,8 +209,12 @@ variable "runner_allowed_methods" {
   # The calls runner-go makes with the Temporal Go SDK v1.36 worker: client
   # start, the workflow and activity workers, the sticky cache, worker
   # shutdown, and setting the current version of the sandbox worker
-  # deployment. A call missing from the list shows in the gate's access log as
-  # a 401 on the route "unauthorized", with the call's path.
+  # deployment. From runner-go 0.0.100 (chart 1.0.0-rc.23) the runner first
+  # reads the deployment and its versions (DescribeWorkerDeployment,
+  # DescribeWorkerDeploymentVersion); without them it never becomes the
+  # current version. A call missing from the list shows in the gate's access
+  # log on the route "unauthorized" with grpc_status Unauthenticated, and the
+  # call's path.
   default = [
     "GetSystemInfo",
     "DescribeNamespace",
@@ -226,6 +230,8 @@ variable "runner_allowed_methods" {
     "GetWorkflowExecutionHistory",
     "ShutdownWorker",
     "SetWorkerDeploymentCurrentVersion",
+    "DescribeWorkerDeployment",
+    "DescribeWorkerDeploymentVersion",
   ]
   description = "WorkflowService methods the runner key may call, by name. Anything else is 401 for the runner key. Null means the default list."
 

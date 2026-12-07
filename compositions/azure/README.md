@@ -343,8 +343,12 @@ secret, and all three are marked sensitive.
 `runtime_service_token` output: the apply adds two resources. From 5.0.x the
 plan also changes `global.infra.version` in `autoheal_values`, as 5.1.0 does.
 Chart 1.0.0-rc.23 and later need the entry, since api-server-go does not
-start without it, so apply this composition first. The order of the other
-units depends on where a runner outside the cluster posts tool results:
+start without it, so apply this composition first. With the Temporal VM
+(`compositions/azure-temporal`), apply it at 5.2.1 or later and add the two
+new calls to its VM next, before the runner moves to the new chart: the runner
+of chart 1.0.0-rc.23 makes two calls the 5.2.0 gate refuses (see "To chart
+1.0.0-rc.23" in its README). The order of the other units depends on where a
+runner outside the cluster posts tool results:
 
 - No `tool_response_url`, the default of `compositions/azure-runner`: tool
   results go through Temporal and the runner needs no token. Apply

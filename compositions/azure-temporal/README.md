@@ -329,6 +329,52 @@ az vmss reimage -g "$RG" -n "$VMSS" --instance-ids "$ID"
 The reimage keeps the VM, its IP and its identity, and runs cloud-init again.
 Running workflows wait and go on; their state is in Postgres.
 
+Before any reimage, check that this composition has `start_temporal = true`
+(step 4 of "Order"). With `false`, as in the Terragrunt example above, the
+reimaged VM boots with Temporal off, and every workflow stops until you start
+it again with run-command.
+
+### To chart 1.0.0-rc.23
+
+Chart 1.0.0-rc.23's runner-go (0.0.100) reads the sandbox worker deployment
+and its versions (`DescribeWorkerDeployment`,
+`DescribeWorkerDeploymentVersion`) before it sets itself as the current
+version. The 5.2.0 list does not open those calls, so the gate refuses them,
+the old build stays current with no runner polling for it, and new sandboxes
+wait until they time out. The longer list changes nothing for an older runner.
+Before the runner moves to chart 1.0.0-rc.23:
+
+1. Apply this composition at 5.2.1 or later. The plan changes the scale set's
+   custom data only; the VM is not touched. If you set
+   `runner_allowed_methods` yourself, add the two calls to it.
+2. Add the two calls to the running VM. The gate reads its list every 5
+   minutes and reloads its routes in place, so Temporal does not stop and no
+   reimage is needed:
+
+   ```bash
+   az vmss run-command invoke -g "$RG" -n "$VMSS" --instance-id "$ID" \
+     --command-id RunShellScript \
+     --scripts "f=/etc/temporal-edge/runner-methods; for m in DescribeWorkerDeployment DescribeWorkerDeploymentVersion; do grep -qx \$m \$f || echo \$m >>\$f; done; systemctl start temporal-secrets.service; journalctl -u temporal-secrets -n 3 --no-pager"
+   ```
+
+   The output ends with `routes (keys ...) updated`. A later reimage writes
+   the same list from the custom data. A reimage instead of this step works
+   too, with the stop and the `start_temporal` check above.
+3. Move the runner. A runner that moved first keeps trying and becomes current
+   a minute or two after step 2. To check, 5 minutes after the runner apply:
+
+   ```bash
+   az vmss run-command invoke -g "$RG" -n "$VMSS" --instance-id "$ID" \
+     --command-id RunShellScript \
+     --scripts "journalctl -u temporal-edge --since -15min --no-pager | grep DescribeWorkerDeployment | tail -4"
+   ```
+
+   Each line names a `runner/...` route: the call reached Temporal. Route
+   `unauthorized` with grpc_status `Unauthenticated` means the VM's list
+   still lacks the call: repeat step 2.
+
+### Keys and certificates
+
 Keys and certificates rotate without a reimage. The gate accepts the two
 newest enabled versions of each key entry, and reads the entries every 5
 minutes:

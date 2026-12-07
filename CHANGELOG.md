@@ -4,6 +4,38 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
+## [5.2.1] - 2026-12-07
+
+For installs with the Temporal VM (`compositions/azure-temporal`) moving to
+chart 1.0.0-rc.23. Its runner-go (0.0.100) reads the sandbox worker deployment
+and its versions before it sets itself as the current version, and the 5.2.0
+gate refuses those calls for the runner key. The old build then stays current
+with no runner polling for it, and new sandboxes wait until they time out.
+Other units and installs without the Temporal VM plan no changes.
+
+Before the runner moves to chart 1.0.0-rc.23, apply
+`compositions/azure-temporal` at 5.2.1 and add the two calls to its VM: one
+run-command, with no reimage and no Temporal stop ("To chart 1.0.0-rc.23" in
+its README). The plan changes the scale set's custom data only. The longer
+list changes nothing for an older runner. A runner that moved first becomes
+current a minute or two after the VM has the calls, without a new runner
+apply.
+
+### Fixed
+- `modules/azure/temporal-vm`: the default `runner_allowed_methods` adds
+  `DescribeWorkerDeployment` and `DescribeWorkerDeploymentVersion`. An install
+  that sets `runner_allowed_methods` itself must add the two.
+
+### Changed
+- `README.md`, `docs` and `examples`: infra 5.2.1.
+- `compositions/azure`, `compositions/azure-runner` and
+  `compositions/azure-temporal` READMEs: with the Temporal VM, apply it and
+  add the two calls to its VM before the runner moves to chart 1.0.0-rc.23
+  ("To chart 1.0.0-rc.23" in `compositions/azure-temporal`).
+- `compositions/azure-temporal` README: check `start_temporal = true` before
+  any reimage; rotation steps under their own heading, "Keys and
+  certificates".
+
 ## [5.2.0] - 2026-12-07
 
 Chart 1.0.0-rc.23 and later check every sandbox tool result a runner posts

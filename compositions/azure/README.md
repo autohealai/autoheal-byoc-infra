@@ -344,9 +344,9 @@ secret, and all three are marked sensitive.
 plan also changes `global.infra.version` in `autoheal_values`, as 5.1.0 does.
 Chart 1.0.0-rc.23 and later need the entry, since api-server-go does not
 start without it, so apply this composition first. With the Temporal VM
-(`compositions/azure-temporal`), apply it at 5.2.1 or later and reimage its VM
-next, before the runner moves to the new chart: the runner of chart
-1.0.0-rc.23 makes two calls the 5.2.0 gate refuses (see "To chart
+(`compositions/azure-temporal`), apply it at 5.2.1 or later and add the two
+new calls to its VM next, before the runner moves to the new chart: the runner
+of chart 1.0.0-rc.23 makes two calls the 5.2.0 gate refuses (see "To chart
 1.0.0-rc.23" in its README). The order of the other units depends on where a
 runner outside the cluster posts tool results:
 

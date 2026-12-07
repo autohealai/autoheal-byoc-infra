@@ -9,16 +9,17 @@ All notable changes to this repo are documented here. Format follows
 For installs with the Temporal VM (`compositions/azure-temporal`) moving to
 chart 1.0.0-rc.23. Its runner-go (0.0.100) reads the sandbox worker deployment
 and its versions before it sets itself as the current version, and the 5.2.0
-gate refuses those calls for the runner key with 401. The old build then stays
-current with no runner polling for it, and new sandboxes wait until they time
-out. Other units and installs without the Temporal VM plan no changes.
+gate refuses those calls for the runner key. The old build then stays current
+with no runner polling for it, and new sandboxes wait until they time out.
+Other units and installs without the Temporal VM plan no changes.
 
-Apply `compositions/azure-temporal` at 5.2.1 and reimage its VM (the commands
-are in "Upgrading" in its README; Temporal stops for a few minutes, and
-running workflows go on after) before the runner moves to chart 1.0.0-rc.23.
-The plan changes the scale set's custom data only. The longer list changes
-nothing for an older runner. A runner that moved first becomes current a
-minute or two after the reimage, without a new runner apply.
+Before the runner moves to chart 1.0.0-rc.23, apply
+`compositions/azure-temporal` at 5.2.1 and add the two calls to its VM: one
+run-command, with no reimage and no Temporal stop ("To chart 1.0.0-rc.23" in
+its README). The plan changes the scale set's custom data only. The longer
+list changes nothing for an older runner. A runner that moved first becomes
+current a minute or two after the VM has the calls, without a new runner
+apply.
 
 ### Fixed
 - `modules/azure/temporal-vm`: the default `runner_allowed_methods` adds
@@ -29,8 +30,11 @@ minute or two after the reimage, without a new runner apply.
 - `README.md`, `docs` and `examples`: infra 5.2.1.
 - `compositions/azure`, `compositions/azure-runner` and
   `compositions/azure-temporal` READMEs: with the Temporal VM, apply it and
-  reimage it before the runner moves to chart 1.0.0-rc.23 ("To chart
-  1.0.0-rc.23" in `compositions/azure-temporal`).
+  add the two calls to its VM before the runner moves to chart 1.0.0-rc.23
+  ("To chart 1.0.0-rc.23" in `compositions/azure-temporal`).
+- `compositions/azure-temporal` README: check `start_temporal = true` before
+  any reimage; rotation steps under their own heading, "Keys and
+  certificates".
 
 ## [5.2.0] - 2026-12-07
 

@@ -213,7 +213,8 @@ variable "runner_allowed_methods" {
   # reads the deployment and its versions (DescribeWorkerDeployment,
   # DescribeWorkerDeploymentVersion); without them it never becomes the
   # current version. A call missing from the list shows in the gate's access
-  # log as a 401 on the route "unauthorized", with the call's path.
+  # log on the route "unauthorized" with grpc_status Unauthenticated, and the
+  # call's path.
   default = [
     "GetSystemInfo",
     "DescribeNamespace",

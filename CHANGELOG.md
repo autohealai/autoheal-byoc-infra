@@ -4,7 +4,7 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
-## [Unreleased]
+## [5.2.0] - 2026-12-07
 
 Chart 1.0.0-rc.23 and later check every sandbox tool result a runner posts
 against one shared token, the runtime service token, on the runner load
@@ -77,6 +77,10 @@ by hand for the chart), import it before the infra apply; the
   `tool_response_url`.
 
 ### Changed
+- `README.md`, `docs` and `examples`: infra 5.2.0. They stay on chart
+  1.0.0-rc.22, the newest published chart, which ignores the token. A later
+  release moves them to chart 1.0.0-rc.23 and uncomments the AWS runner's
+  `runtime_service_token_secret` line.
 - `modules/aws/runner-asg`: the callback key and the runtime service token go
   through one script, one root-only file and one inline policy. An install
   that sets only the callback key, or neither, renders the same user data and

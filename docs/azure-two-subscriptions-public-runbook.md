@@ -1110,7 +1110,7 @@ with Helm. Helm signs in as you, with the access from step 4:
 ```bash
 cd "$WORK_DIR"
 helm upgrade --install autoheal oci://public.ecr.aws/e4h3h0d9/charts/autoheal \
-  --version 1.0.0-rc.22 -n "$K8S_NAMESPACE" \
+  --version 1.0.0-rc.23 -n "$K8S_NAMESPACE" \
   -f values-infra.yaml -f "$VALUES_FILE" --atomic --wait --timeout 20m
 ```
 

@@ -70,17 +70,14 @@ by hand for the chart), import it before the infra apply; the
   `runtime_service_token_secret` is set without a `tool_response_url`.
 - `compositions/aws`: the sensitive `runtime_service_token` output, for a
   runner not built by `compositions/aws-runner`, as on Azure.
-- `examples/aws/prod/runner`: a placeholder for the new output and a commented
-  `runtime_service_token_secret` line, to uncomment with chart 1.0.0-rc.23.
+- `examples/aws/prod/runner`: a placeholder for the new output and the
+  `runtime_service_token_secret` input.
   `examples/azure/{split,split-public,split-istio}/runner`: a placeholder for
   the new output and a commented `runtime_service_token` line next to
   `tool_response_url`.
 
 ### Changed
-- `README.md`, `docs` and `examples`: infra 5.2.0. They stay on chart
-  1.0.0-rc.22, the newest published chart, which ignores the token. A later
-  release moves them to chart 1.0.0-rc.23 and uncomments the AWS runner's
-  `runtime_service_token_secret` line.
+- `README.md`, `docs` and `examples`: infra 5.2.0 and chart 1.0.0-rc.23.
 - `modules/aws/runner-asg`: the callback key and the runtime service token go
   through one script, one root-only file and one inline policy. An install
   that sets only the callback key, or neither, renders the same user data and

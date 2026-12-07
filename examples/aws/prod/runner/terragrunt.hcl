@@ -69,15 +69,17 @@ inputs = {
   # The token the runner sends with each tool result, read from Secrets
   # Manager before each start. api-server-go checks it on 8083 and through
   # the edge alike. Chart 1.0.0-rc.23 and later need it, with infra 5.2.0 or
-  # later: uncomment it in the same apply that moves chart_version to
-  # 1.0.0-rc.23, before the app (see compositions/aws, "Upgrading from 5.0.x
+  # later. From chart 1.0.0-rc.22, apply this unit with the new chart_version
+  # and this line before the app (see compositions/aws, "Upgrading from 5.0.x
   # or 5.1.x").
-  # runtime_service_token_secret = dependency.infra.outputs.runtime_service_token_secret
+  runtime_service_token_secret = dependency.infra.outputs.runtime_service_token_secret
 
   # Tool results through the edge on 443 instead. Needs runner.callback.enabled
-  # in ../app/values-customer.yaml. Chart 1.0.0-rc.16 to 1.0.0-rc.22 check the
-  # callback key there, which the runner reads from Secrets Manager too.
-  # tool_response_url          = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+  # in ../app/values-customer.yaml; the token above covers this path too.
+  # tool_response_url = "https://autoheal.acme.example/api/v1/internal/sandbox-tool-responses"
+
+  # Chart 1.0.0-rc.16 to 1.0.0-rc.22 check the callback key on the edge
+  # instead, which the runner reads from Secrets Manager too.
   # tool_response_token_secret = dependency.infra.outputs.runner_callback_secret
 
   # More destinations sandboxes may not reach, on top of the load balancer,

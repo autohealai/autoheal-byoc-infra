@@ -15,6 +15,13 @@ global:
     tls:
       secretName: autoheal-tls        # your certificate, synced from Key Vault
 
+  # Alertmanager groups the alerts that arrive and opens incidents and
+  # investigations, each of which calls the LLM. Its 1 GiB volume uses the AKS
+  # default StorageClass; see "Optional: Alertmanager" in autoheal-byoc-infra's
+  # docs/getting-started.md.
+  # alertmanager:
+  #   enabled: true
+
   llm:
     provider: azure-openai
     endpoint: https://acme-openai.openai.azure.com/openai/v1/   # the v1 endpoint

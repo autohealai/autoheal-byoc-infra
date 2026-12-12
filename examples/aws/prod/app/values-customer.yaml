@@ -42,6 +42,14 @@ global:
   # sandbox:
   #   enabled: true
 
+  # Alertmanager groups the alerts that arrive and opens incidents and
+  # investigations, each of which calls the LLM. Its 1 GiB volume needs a
+  # StorageClass, which EKS 1.30 and later does not have: see "Optional:
+  # Alertmanager" in autoheal-byoc-infra's docs/getting-started.md, and set
+  # alertmanager.persistence.storageClass at the end of this file.
+  # alertmanager:
+  #   enabled: true
+
   llm:
     # -- azure-openai, anthropic-foundry or bedrock.
     provider: bedrock
@@ -79,3 +87,9 @@ agents-py-worker:
   resources:
     requests: { cpu: "1", memory: 2Gi }
     limits: { memory: 4Gi }
+
+# The class of the Alertmanager volume: the encrypted gp3 class from "Optional:
+# Alertmanager" in docs/getting-started.md.
+# alertmanager:
+#   persistence:
+#     storageClass: gp3

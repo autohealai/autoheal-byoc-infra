@@ -4,6 +4,33 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
+## [5.2.2] - 2026-12-11
+
+Docs and examples only. The modules and compositions are the same as 5.2.1, so
+an install moving from 5.2.1 plans no changes in the infra, cluster and
+temporal units. The examples move to chart 1.0.0-rc.24 (newer service and
+sandbox images, a new runner-go image, and Alertmanager): the app unit plans
+the chart upgrade, and the runner unit an update of the runners to
+`runner-go:chart-1.0.0-rc.24`. On Azure the apply reimages each runner VM, and
+on AWS it starts an instance refresh, so a sandbox running on a runner at that
+time fails. An install with the Temporal VM that is still on 5.2.0 follows the
+5.2.1 notes first.
+
+Chart 1.0.0-rc.24 can run Alertmanager in the cluster. It is off by default.
+On, it groups the alerts that arrive, and each group opens an incident and
+starts an investigation, which calls the LLM. Its 1 GiB volume needs a
+StorageClass: AKS has a default one, while EKS 1.30 and later has none, and
+where a policy requires encrypted disks the class must set `encrypted`. See
+"Optional: Alertmanager" in `docs/getting-started.md`.
+
+### Changed
+- `README.md`, `docs` and `examples`: infra 5.2.2 and chart 1.0.0-rc.24.
+- `docs/getting-started.md`: "Optional: Alertmanager", with an encrypted gp3
+  StorageClass for EKS, and two troubleshooting rows for its volume.
+- `examples/*/*/app/values-customer.yaml`: a commented
+  `global.alertmanager.enabled`; on AWS also a commented
+  `alertmanager.persistence.storageClass`.
+
 ## [5.2.1] - 2026-12-07
 
 For installs with the Temporal VM (`compositions/azure-temporal`) moving to

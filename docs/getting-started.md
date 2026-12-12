@@ -137,7 +137,7 @@ az account set --subscription "<subscription-id>"   # az account show --query id
 Copy `examples/azure` from a released tag into a repository you own:
 
 ```bash
-git clone --branch v5.2.1 https://github.com/autohealai/autoheal-byoc-infra.git
+git clone --branch v5.2.2 https://github.com/autohealai/autoheal-byoc-infra.git
 mkdir acme-autoheal && cp -r autoheal-byoc-infra/examples/azure/. acme-autoheal/
 cd acme-autoheal
 ```
@@ -435,7 +435,7 @@ A first apply takes roughly 30 minutes; EKS and Aurora are the slow parts.
 ### Step 2: Copy the example into your repository
 
 ```bash
-git clone --branch v5.2.1 https://github.com/autohealai/autoheal-byoc-infra.git
+git clone --branch v5.2.2 https://github.com/autohealai/autoheal-byoc-infra.git
 mkdir acme-autoheal && cp -r autoheal-byoc-infra/examples/aws/. acme-autoheal/
 cd acme-autoheal
 ```
@@ -547,6 +547,87 @@ kubectl get targetgroupbindings -n autoheal
 
 ---
 
+## Optional: Alertmanager
+
+From chart 1.0.0-rc.24 the chart can run Alertmanager in the cluster.
+api-server-go sends it every alert your monitoring tools send in, and
+Alertmanager hands the grouped alerts back. Each group opens an incident and
+starts an investigation, and each investigation calls the LLM. It is off by
+default: alerts then show in the web app, but none are grouped and none start
+an investigation. Turn it on once the alert sources wired to the install are
+ones you want investigated.
+
+You need:
+
+- The `external/alertmanager` image. With `imageRegistry` empty there is
+  nothing to do. With a mirror, copy it there like the other images; the
+  chart's `images.txt` lists it.
+- A StorageClass for its 1 GiB volume, which keeps silences across pod
+  restarts. On AKS the default class works. EKS 1.30 and later has no default
+  class, and the `gp2` class of an older cluster creates unencrypted volumes,
+  which a policy that requires encrypted disks refuses.
+
+**1. EKS only: create an encrypted gp3 class.** It uses the `aws-ebs-csi-driver`
+add-on, which the infra folder installs. Save this as `storageclass-gp3.yaml`:
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+```
+
+```bash
+kubectl apply -f storageclass-gp3.yaml
+```
+
+EBS encrypts the volumes with the account's default EBS key. When that key is a
+customer managed key, its key policy must allow the EBS CSI driver's role to use
+it; the infra folder does not grant that.
+
+**2. Turn it on** in `prod/app/values-customer.yaml`:
+
+```yaml
+global:
+  alertmanager:
+    enabled: true
+
+# EKS only: the class from step 1. On AKS leave it out.
+alertmanager:
+  persistence:
+    storageClass: gp3
+```
+
+**3. Apply `prod/app` again**, then check:
+
+```bash
+kubectl get deploy,pvc autoheal-alertmanager -n autoheal
+```
+
+The deployment should be `1/1` and the volume `Bound`.
+
+Notes:
+
+- The volume is kept when the chart is uninstalled. Delete the
+  `autoheal-alertmanager` PersistentVolumeClaim to remove it.
+- Groups split by tenant and project, then by `alertmanager.route.groupBy`
+  (default `alertname` and `workflow_type`). The grouping settings in the web
+  app do not apply; change grouping with `alertmanager.route`. Suppressions
+  made in the web app do apply.
+- With admission policies that require CPU limits, set
+  `alertmanager.resources.limits.cpu`.
+
+The chart's `docs/prerequisites.md` ("Alertmanager") is the full reference.
+
+---
+
 ## Upgrading
 
 Change the two numbers in `prod/versions.hcl`, then plan and apply `prod/infra`
@@ -609,6 +690,8 @@ brought vault.
 | AWS: the app folder cannot log in to the cluster | the `aws` CLI is missing, or your identity has no EKS access entry | install the CLI; add the identity to `cluster_admin_principal_arns` and apply `prod/infra` |
 | AWS: the `autoheal-secrets-sync` Job or a pod fails to mount secrets with `AccessDeniedException` | the Pod Identity associations do not exist yet | run the commands in `required_role_assignments`, or set `create_pod_identity_associations = true` |
 | AWS: `prod/app` times out and `kubectl get targetgroupbindings -n autoheal` shows errors | no AWS Load Balancer Controller, or its role cannot register targets in the target groups | keep `aws_load_balancer_controller = { enabled = true }`, or allow `RegisterTargets` on the target groups for the cluster's own controller |
+| `prod/app` times out with Alertmanager on, and `kubectl get pvc autoheal-alertmanager -n autoheal` shows `Pending` | no StorageClass by that name and no default class | on EKS create the gp3 class in "Optional: Alertmanager", or set `alertmanager.persistence.storageClass` to a class that exists |
+| AWS: the Alertmanager volume stays `Pending` and `kubectl describe pvc autoheal-alertmanager -n autoheal` shows `ProvisioningFailed` with `CreateVolume` refused | a policy denies unencrypted volumes and the class (such as `gp2`) does not set `encrypted` | use the encrypted gp3 class in "Optional: Alertmanager" |
 
 ---
 

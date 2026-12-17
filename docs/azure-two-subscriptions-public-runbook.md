@@ -1559,6 +1559,7 @@ before you apply step 9a.
 | Step 9a fails with `registering resource provider ... connection may have been reset` | A network break while Terraform registered the resource providers                                       | Run the command again                                                                                                  |
 | Step 9a stops on "workload_egress_ip_ranges"                                          | An input from step 8b is missing or private                                                             | Set it as the message says                                                                                             |
 | Step 9a fails with 403 on Key Vault entries                                           | `deployer_ip_ranges` is not the address of the apply host                                               | Find the address again (step 8a) and update the input                                                                  |
+| Step 9a fails with 403 on Key Vault entries from a private address                    | The apply host's subnet has the `Microsoft.KeyVault` service endpoint                                   | The subnet's owner adds the subnet to the vault: `az keyvault network-rule add`. Then run step 9a again                |
 | Step 9a fails with `AuthorizationFailed` on `roleAssignments/write`                   | You cannot grant roles in the resource group                                                            | Get User Access Administrator on the resource group, or set `create_role_assignments = false` in step 8b               |
 | Step 9a fails with `RequestDisallowedByPolicy`                                        | An Azure Policy denies a setting of the resource. The message names the policy                          | Send us the message. From 4.1.2 the storage account allows no anonymous read                                           |
 | Step 9a fails on Postgres: `The value of the 'Version' should be in: []`              | The subscription may not create a Postgres flexible server in `$LOCATION`                               | Run `az postgres flexible-server list-skus -l "$LOCATION"`. If empty, ask Azure support for region access              |
@@ -1845,7 +1846,7 @@ manage.
 
 The `Microsoft.KeyVault` service endpoint sends the cluster's Key Vault traffic
 over the subnet, not from its public addresses. The Key Vault firewall of this
-layout lets in public addresses only, so it cannot let the pods in. Use the
+layout sets IP rules only, so it cannot let the pods in. Use the
 [connected VNets](azure-two-subscriptions.md) layout instead.
 
 - [Virtual network service endpoints](https://learn.microsoft.com/azure/virtual-network/virtual-network-service-endpoints-overview)

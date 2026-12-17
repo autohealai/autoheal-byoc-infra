@@ -4,6 +4,30 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
+## [5.2.3] - 2026-12-17
+
+Two fixes on Azure. An install moving from 5.2.2 plans no changes, except an
+install with Postgres high availability on whose last apply failed as below:
+its next apply goes through.
+
+### Fixed
+- `modules/azure/postgres-flexible`: with `postgres_high_availability_enabled`
+  on, every apply after the first failed with "an existing
+  `high_availability.0.standby_availability_zone` can only be changed when
+  exchanged with the zone specified in `zone`". The module never sets the
+  standby zone, so Azure picks it, and the plan tried to clear it. The module
+  now ignores the standby zone, as it already ignores the primary zone. The
+  provider stops before it calls Azure, so the failed applies changed nothing
+  on the server.
+- `modules/azure/keyvault`: subnet rules added to the vault's firewall by hand
+  (`az keyvault network-rule add`) are kept. Before, the next apply removed
+  them. A client whose subnet has the `Microsoft.KeyVault` service endpoint
+  reaches the vault from its private address, which no IP rule matches, so it
+  needs one.
+
+### Changed
+- `README.md`, `docs` and `examples`: infra 5.2.3.
+
 ## [5.2.2] - 2026-12-11
 
 Docs and examples only. The modules and compositions are the same as 5.2.1, so

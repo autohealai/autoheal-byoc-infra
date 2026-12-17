@@ -82,9 +82,13 @@ resource "azurerm_postgresql_flexible_server" "this" {
   tags = module.this.tags
 
   lifecycle {
-    # The server name plus the private DNS zone are immutable; guard against an
-    # accidental zone/AZ change forcing a destroy/recreate of the database.
-    ignore_changes = [zone]
+    # Azure picks the primary zone and, with high availability on, the standby
+    # zone when it creates the server, and swaps them on a failover. The module
+    # sets neither, so both stay Azure's. Without the standby entry every plan
+    # after the first tries to clear it, and the provider refuses ("an existing
+    # high_availability.0.standby_availability_zone can only be changed when
+    # exchanged with the zone specified in zone").
+    ignore_changes = [zone, high_availability[0].standby_availability_zone]
 
     # CMK + geo-redundant backup together require a second, paired-region key
     # (geo_backup_key_vault_key_id + geo_backup_user_assigned_identity_id) to encrypt

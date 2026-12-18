@@ -39,6 +39,15 @@ resource "azurerm_key_vault" "this" {
     bypass         = "AzureServices"
     ip_rules       = var.allowed_ip_ranges
   }
+
+  lifecycle {
+    # A client whose subnet has the Microsoft.KeyVault service endpoint (an
+    # apply agent in a shared pool, say) reaches the vault with its private
+    # address, which no IP rule matches. It needs a subnet rule, which needs
+    # rights on that subnet, so the subnet's owner adds it with
+    # `az keyvault network-rule add`. This module neither sets nor removes them.
+    ignore_changes = [network_acls[0].virtual_network_subnet_ids]
+  }
 }
 
 resource "azurerm_role_assignment" "deployer" {

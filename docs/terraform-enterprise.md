@@ -179,7 +179,7 @@ The Azure side is complete.
 - Connect to your copy of this repository (a fork or a mirror).
 - Set the **Terraform Working Directory** to `compositions/azure`.
 - Set the **VCS branch** to a branch of your copy that holds the release you
-  install, for example a branch made from the `v5.2.2` tag. To upgrade, move
+  install, for example a branch made from the `v5.2.3` tag. To upgrade, move
   that branch to the next tag.
 - Name the workspace `autoheal-infra-prod`. The name must be the same as
   `<WORKSPACE>` in Step 4.
@@ -209,7 +209,7 @@ These variables depend on your setup:
 | `network_cidr` | `10.60.0.0/16` | When the composition creates the network. |
 | `existing_network` | `{ aks_subnet_id = "...", ..., proxy_ip = "..." }` (HCL) | When you bring the network. |
 | `existing_*_id` | the resource ID | For each resource you bring (see [Which resources you bring](#which-resources-you-bring)). |
-| `deployer_ip_ranges` | the egress addresses of your Terraform Enterprise workers, for example `["203.0.113.10/32"]` (HCL) | When the composition creates the storage account or the vault. Their firewalls default to `Deny`, and Terraform writes the vault entries through them. For a test install, `storage_network_default_action` and `key_vault_network_default_action` set to `Allow` work instead. |
+| `deployer_ip_ranges` | the egress addresses of your Terraform Enterprise workers, for example `["203.0.113.10/32"]` (HCL) | When the composition creates the storage account or the vault. Their firewalls default to `Deny`, and Terraform writes the vault entries through them. Workers whose subnet has the `Microsoft.KeyVault` service endpoint reach the vault from a private address, so they also need a subnet rule on the vault, which the subnet's owner adds with `az keyvault network-rule add`. For a test install, `storage_network_default_action` and `key_vault_network_default_action` set to `Allow` work instead. |
 | `create_role_assignments` | `false` | When your administrators make the role grants. |
 | `edge_mode` | `loadbalancer`, `gateway-api`, `istio`, `ingress` or `none` | When the edge is not the default `loadbalancer`. Set `edge_address` with the other modes. |
 

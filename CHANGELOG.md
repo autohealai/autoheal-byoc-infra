@@ -4,6 +4,50 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
+## [5.2.3] - 2026-12-17
+
+Two fixes on Azure. An install moving from 5.2.2 plans no changes, except an
+install with Postgres high availability on whose last apply failed as below:
+its next apply goes through.
+
+### Fixed
+- `modules/azure/postgres-flexible`: with `postgres_high_availability_enabled`
+  on, every apply after the first failed with "an existing
+  `high_availability.0.standby_availability_zone` can only be changed when
+  exchanged with the zone specified in `zone`". The module never sets the
+  standby zone, so Azure picks it, and the plan tried to clear it. The module
+  now ignores the standby zone, as it already ignores the primary zone. The
+  provider refuses after it reads the server and before it changes anything
+  on Azure, so the failed applies changed nothing on the server.
+- `modules/azure/keyvault`: subnet rules added to the vault's firewall by hand
+  (`az keyvault network-rule add`) are kept. Before, the next apply removed
+  them. A client whose subnet has the `Microsoft.KeyVault` service endpoint
+  reaches the vault from its private address, which no IP rule matches, so it
+  needs one.
+
+### Changed
+- `README.md`, `docs` and `examples`: infra 5.2.3.
+- `docs/azure-two-subscriptions-public-runbook.md` and
+  `docs/terraform-enterprise.md`: an apply host behind a `Microsoft.KeyVault`
+  service endpoint needs a subnet rule on the vault.
+
+### Upgrading from 5.2.2
+- Postgres high availability on, and applies failing with the error above:
+  every change made since the last good apply was held back, and the first
+  5.2.3 apply makes them all. Read that plan before you apply it. Some
+  changes, such as a new `postgres_sku`, restart the server.
+- Key Vault subnet rules: the module leaves them alone on both vaults, the
+  install vault and the runtime vault, and a plan no longer shows them. List
+  them with `az keyvault network-rule list --name <vault>`.
+- An apply host that reaches the install vault only through a subnet rule: on
+  a new install the first apply creates the vault, then fails to write the
+  entries with 403. The subnet's owner adds the rule, then you apply again.
+  The plan-time check still needs at least one range in `deployer_ip_ranges`.
+- If a subnet in a vault rule loses its `Microsoft.KeyVault` service endpoint,
+  remove the rule (`az keyvault network-rule remove`) before an apply that
+  changes the vault firewall, such as a new `deployer_ip_ranges`. Azure can
+  refuse a firewall update that names that subnet.
+
 ## [5.2.2] - 2026-12-11
 
 Docs and examples only. The modules and compositions are the same as 5.2.1, so

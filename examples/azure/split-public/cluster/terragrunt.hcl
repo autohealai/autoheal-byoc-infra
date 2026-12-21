@@ -7,7 +7,7 @@
 # Whoever runs it needs Azure Kubernetes Service Cluster User Role on the
 # cluster (the required_cluster_owner_actions output of ../infra lists it), and
 # write on the workload identities in the data subscription, which the
-# principal that ran ../infra has.
+# principal that ran ../infra has. Without the role, set cluster_details below.
 
 locals { v = read_terragrunt_config(find_in_parent_folders("versions.hcl")).locals }
 
@@ -43,6 +43,17 @@ dependency "infra" {
 inputs = {
   cluster    = dependency.infra.outputs.cluster
   federation = dependency.infra.outputs.federation
+
+  # When whoever runs this unit may not read the cluster (infra 5.3.0 or
+  # later): the cluster owner sends its OIDC issuer, from
+  #   az aks show -g <group> -n <cluster> --query oidcIssuerProfile.issuerUrl -o tsv
+  # The cluster is then not read or checked; its owner confirms the OIDC issuer,
+  # workload identity and the Key Vault CSI driver. Add endpoint and
+  # ca_certificate only when ../app deploys the chart. See the README of
+  # compositions/azure-cluster.
+  # cluster_details = {
+  #   oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/<tenant ID>/<ID>/"
+  # }
 
   # Only when upgrading an install from infra 3.x, and for one apply: take over
   # the federated credentials ../infra made instead of creating them, so pods

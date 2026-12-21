@@ -4,6 +4,44 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
+## [5.3.0] - 2026-12-20
+
+The cluster step of a brought AKS cluster can run without reading the cluster.
+An install moving from 5.2.3 plans no resource changes in any unit. The infra
+unit shows one changed output line, below.
+
+### Added
+- `compositions/azure-cluster`: `cluster_details`, for a deployer that may not
+  read the cluster. It takes the cluster's OIDC issuer, and optionally its
+  endpoint and CA certificate, instead of reading the cluster. The composition
+  then reads nothing in the cluster's subscription and needs no Azure
+  Kubernetes Service Cluster User Role. It stops on an issuer that is not
+  `https://` with a `/` at the end, or that names a tenant other than the
+  deployer's. The cluster checks (OIDC issuer on, Key Vault secrets provider
+  add-on) are then the cluster owner's. The default, `null`, reads the cluster
+  as before.
+
+### Changed
+- `compositions/azure`: the Cluster User Role line of
+  `required_cluster_owner_actions` says the role is not needed when the
+  cluster step gets `cluster_details`.
+- `README.md`, `docs` and `examples`: infra 5.3.0.
+- `examples/azure/split-public/cluster`: `cluster_details`, commented out.
+- `docs/azure-two-subscriptions-public-runbook.md`: step 10 without the
+  Cluster User Role.
+- `docs/azure-two-subscriptions.md`, `docs/azure-two-subscriptions-public.md`,
+  `docs/terraform-enterprise.md` and `docs/azure-subscription-options.md`: the
+  Cluster User Role can be replaced by the cluster's OIDC issuer.
+
+### Upgrading from 5.2.3
+- Nothing to do. The infra unit's plan shows the new Cluster User Role line
+  under "Changes to Outputs", and no resource change.
+- To move a cluster step to `cluster_details`, set `oidc_issuer_url` to the
+  issuer it trusts now (`terragrunt output oidc_issuer_url` in the cluster
+  folder) and plan: the federated credentials show no change. Without
+  `endpoint` and `ca_certificate`, the `cluster` output has them empty, which
+  matters only when `compositions/app` deploys the chart.
+
 ## [5.2.3] - 2026-12-17
 
 Two fixes on Azure. An install moving from 5.2.2 plans no changes, except an

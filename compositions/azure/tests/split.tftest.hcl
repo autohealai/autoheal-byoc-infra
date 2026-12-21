@@ -173,7 +173,7 @@ run "cluster_in_another_subscription" {
   assert {
     condition = (
       length(output.required_cluster_owner_actions) == 7 &&
-      output.required_cluster_owner_actions[0] == "Azure Kubernetes Service Cluster User Role on aks-cop for the deployer (object ID 12121212-1212-1212-1212-121212121212): compositions/azure-cluster reads the cluster's OIDC issuer, endpoint and CA certificate" &&
+      output.required_cluster_owner_actions[0] == "Azure Kubernetes Service Cluster User Role on aks-cop for the deployer (object ID 12121212-1212-1212-1212-121212121212): compositions/azure-cluster reads the cluster's OIDC issuer, endpoint and CA certificate, unless they are given in its cluster_details input" &&
       output.required_cluster_owner_actions[2] == "A Kubernetes role for the deployer (object ID 12121212-1212-1212-1212-121212121212) in the namespace autoheal: Azure Kubernetes Service RBAC Admin at /subscriptions/66666666-6666-6666-6666-666666666666/resourceGroups/rg-cop/providers/Microsoft.ContainerService/managedClusters/aks-cop/namespaces/autoheal with Azure RBAC, or a RoleBinding to the admin ClusterRole with Kubernetes RBAC" &&
       output.required_cluster_owner_actions[5] == "A path for users to 10.40.15.252 on TCP 443, the address of the Autoheal proxy" &&
       output.required_cluster_owner_actions[6] == "Private DNS resolution in vnet-cop for acme-prod.private.postgres.database.azure.com, privatelink.blob.core.windows.net, privatelink.redis.azure.net, privatelink.vaultcore.azure.net: link the zones to that VNet, or forward them from your DNS servers"

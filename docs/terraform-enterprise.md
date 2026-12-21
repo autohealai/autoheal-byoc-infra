@@ -179,7 +179,7 @@ The Azure side is complete.
 - Connect to your copy of this repository (a fork or a mirror).
 - Set the **Terraform Working Directory** to `compositions/azure`.
 - Set the **VCS branch** to a branch of your copy that holds the release you
-  install, for example a branch made from the `v5.2.3` tag. To upgrade, move
+  install, for example a branch made from the `v5.3.0` tag. To upgrade, move
   that branch to the next tag.
 - Name the workspace `autoheal-infra-prod`. The name must be the same as
   `<WORKSPACE>` in Step 4.
@@ -309,9 +309,12 @@ With a brought cluster (`existing_aks_cluster_id`), make a second workspace on
 `compositions/azure-cluster`, the same way as Steps 6 to 10. Set its `cluster`
 and `federation` variables (HCL) to the outputs of the same names above. Its
 identity needs Azure Kubernetes Service Cluster User Role on the cluster, which
-the `required_cluster_owner_actions` output lists for the cluster owner. When it
-is the same identity as this workspace's, it can already write the federated
-credentials. The run reads the cluster, makes one federated credential per
+the `required_cluster_owner_actions` output lists for the cluster owner. Without
+that role, set its `cluster_details` variable to the cluster's OIDC issuer, and
+the API endpoint and CA certificate if Terraform installs the chart; the run
+then does not read the cluster. When it is the same identity as this
+workspace's, it can already write the federated credentials. The run reads the
+cluster, or takes `cluster_details`, makes one federated credential per
 chart service account, and outputs `cluster` with the endpoint and CA
 certificate. Run it before installing the chart: without the credentials the
 chart's pods cannot sign in to Key Vault.

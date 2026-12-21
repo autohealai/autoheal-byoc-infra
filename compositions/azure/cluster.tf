@@ -80,7 +80,7 @@ locals {
 
   cluster_owner_actions = local.create_cluster ? [] : concat(
     [
-      "Azure Kubernetes Service Cluster User Role on ${local.cluster_name} for the deployer (object ID ${local.deployer_object_id}): compositions/azure-cluster reads the cluster's OIDC issuer, endpoint and CA certificate",
+      "Azure Kubernetes Service Cluster User Role on ${local.cluster_name} for the deployer (object ID ${local.deployer_object_id}): compositions/azure-cluster reads the cluster's OIDC issuer, endpoint and CA certificate, unless they are given in its cluster_details input",
       "The namespace ${local.cluster_namespace} in ${local.cluster_name}. When the deployer may not create namespaces, create it and set create_namespace = false in compositions/app",
       "A Kubernetes role for the deployer (object ID ${local.deployer_object_id}) in the namespace ${local.cluster_namespace}: Azure Kubernetes Service RBAC Admin at ${var.existing_aks_cluster_id}/namespaces/${local.cluster_namespace} with Azure RBAC, or a RoleBinding to the admin ClusterRole with Kubernetes RBAC",
       "The OIDC issuer and workload identity on ${local.cluster_name}, and the Secrets Store CSI driver with the Azure Key Vault provider: the AKS add-on azure-keyvault-secrets-provider, or your own install",

@@ -1,11 +1,12 @@
 # The cluster step for a brought AKS cluster. compositions/azure never reads the
-# cluster, so it needs no access to it. This composition, run after that one and
-# by someone who may read the cluster, does the cluster side:
+# cluster, so it needs no access to it. This composition, run after that one,
+# does the cluster side:
 #
 #   - reads the cluster (Azure Kubernetes Service Cluster User Role), for its
-#     OIDC issuer, API endpoint and CA certificate;
+#     OIDC issuer, API endpoint and CA certificate, or takes them from
+#     cluster_details when whoever runs it may not read the cluster;
 #   - checks that the OIDC issuer is on, and warns when the Key Vault secrets
-#     provider add-on is off;
+#     provider add-on is off (only when it reads the cluster);
 #   - federates each Autoheal identity to the chart's service accounts through
 #     that issuer, so pods get Entra tokens with no stored credential;
 #   - outputs the cluster connection details for compositions/app.
@@ -14,13 +15,24 @@
 # subscription of compositions/azure. Nothing is created in the cluster's.
 
 data "azurerm_kubernetes_cluster" "this" {
+  count = var.cluster_details == null ? 1 : 0
+
   provider            = azurerm.cluster
   name                = var.cluster.name
   resource_group_name = var.cluster.resource_group
 }
 
+# The deployer's tenant, to check the tenant in a given issuer.
+data "azurerm_client_config" "current" {}
+
 locals {
-  oidc_issuer_url = data.azurerm_kubernetes_cluster.this.oidc_issuer_url
+  # Attributes of the cluster are read one by one, not as one object, which
+  # would carry the sensitive marking of kube_config to all of them.
+  oidc_issuer_url = var.cluster_details != null ? var.cluster_details.oidc_issuer_url : data.azurerm_kubernetes_cluster.this[0].oidc_issuer_url
+
+  # The tenant in an issuer of the form https://<region>.oic.prod-aks.azure.com/<tenant>/<id>/.
+  # Empty for the older form https://oidc.prod-aks.azure.com/<id>/, which has none.
+  issuer_tenant = lower(try(regex("^https://[^/]+\\.oic\\.prod-aks\\.azure\\.[^/]+/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/[^/]+/$", local.oidc_issuer_url)[0], ""))
 
   # One credential per identity and service account. The name matches the one
   # compositions/azure gives a cluster it creates, and the one infra 3.x gave a
@@ -55,11 +67,19 @@ import {
 }
 
 # The chart authenticates with workload identity, which needs the OIDC issuer.
+# With cluster_details the cluster is not read, so its owner confirms the issuer
+# is on; the given issuer must then be in the deployer's tenant, which catches an
+# issuer copied from a cluster of another tenant.
 resource "terraform_data" "cluster_guard" {
   lifecycle {
     precondition {
-      condition     = data.azurerm_kubernetes_cluster.this.oidc_issuer_enabled && local.oidc_issuer_url != ""
+      condition     = var.cluster_details != null ? true : data.azurerm_kubernetes_cluster.this[0].oidc_issuer_enabled && local.oidc_issuer_url != ""
       error_message = "AKS cluster ${var.cluster.name} has no OIDC issuer. Turn it on, with workload identity: az aks update --enable-oidc-issuer --enable-workload-identity."
+    }
+
+    precondition {
+      condition     = var.cluster_details == null ? true : local.issuer_tenant == "" || local.issuer_tenant == lower(data.azurerm_client_config.current.tenant_id)
+      error_message = "cluster_details.oidc_issuer_url is in tenant ${local.issuer_tenant}, but the deployer signs in to tenant ${data.azurerm_client_config.current.tenant_id}. Copy the issuer of ${var.cluster.name} again: az aks show --resource-group ${var.cluster.resource_group} --name ${var.cluster.name} --query oidcIssuerProfile.issuerUrl --output tsv."
     }
   }
 }
@@ -68,10 +88,11 @@ resource "terraform_data" "cluster_guard" {
 # Vault provider. The AKS add-on is one way to run them; a cluster owner may
 # install them another way, which the cluster resource does not show. So a
 # cluster without the add-on gets a warning, not a stop. Without the driver the
-# app apply stops on the missing SecretProviderClass kind.
+# app apply stops on the missing SecretProviderClass kind. With cluster_details
+# the cluster is not read, and its owner confirms the driver.
 check "keyvault_csi_driver" {
   assert {
-    condition     = length(data.azurerm_kubernetes_cluster.this.key_vault_secrets_provider) > 0
+    condition     = var.cluster_details != null ? true : length(data.azurerm_kubernetes_cluster.this[0].key_vault_secrets_provider) > 0
     error_message = "AKS cluster ${var.cluster.name} does not have the Key Vault secrets provider add-on. The chart needs the Secrets Store CSI driver with the Azure Key Vault provider. If the cluster runs them from another install, ignore this. Otherwise turn the add-on on: az aks enable-addons --addons azure-keyvault-secrets-provider."
   }
 }

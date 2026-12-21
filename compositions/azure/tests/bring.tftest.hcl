@@ -385,7 +385,7 @@ run "everything_brought" {
   assert {
     condition = (
       length(output.required_cluster_owner_actions) == 4 &&
-      output.required_cluster_owner_actions[0] == "Azure Kubernetes Service Cluster User Role on aks-platform-weu for the deployer (object ID 11111111-1111-1111-1111-111111111111): compositions/azure-cluster reads the cluster's OIDC issuer, endpoint and CA certificate" &&
+      output.required_cluster_owner_actions[0] == "Azure Kubernetes Service Cluster User Role on aks-platform-weu for the deployer (object ID 11111111-1111-1111-1111-111111111111): compositions/azure-cluster reads the cluster's OIDC issuer, endpoint and CA certificate, unless they are given in its cluster_details input" &&
       startswith(output.required_cluster_owner_actions[3], "The OIDC issuer and workload identity on aks-platform-weu, and the Secrets Store CSI driver")
     )
     error_message = "A brought cluster in subscription_id lists the deployer's role, the namespace, the Kubernetes role and the cluster features."

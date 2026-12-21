@@ -1,8 +1,15 @@
 # Plans of compositions/azure-cluster against mocked providers: the federated
-# credentials it makes, the cluster details it outputs, and the cluster checks.
-# Nothing here reaches Azure. (OpenTofu needs every attribute of a mocked object.)
+# credentials it makes, the cluster details it outputs, the cluster checks, and
+# cluster_details in place of reading the cluster. Nothing here reaches Azure.
+# (OpenTofu needs every attribute of a mocked object.)
 
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id = "00000000-0000-0000-0000-000000000000"
+    }
+  }
+}
 
 mock_provider "azurerm" {
   alias = "cluster"
@@ -217,4 +224,174 @@ run "bad_identity_id_is_rejected" {
   }
 
   expect_failures = [var.federation]
+}
+
+# cluster_details: for a deployer that may not read the cluster.
+
+run "cluster_details_skips_the_read" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      endpoint        = "https://acme-aks-given.hcp.eastus2.azmk8s.io:443"
+      ca_certificate  = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
+    }
+  }
+
+  assert {
+    condition     = length(data.azurerm_kubernetes_cluster.this) == 0
+    error_message = "With cluster_details the cluster is not read."
+  }
+
+  assert {
+    condition = alltrue([
+      for c in values(azurerm_federated_identity_credential.this) :
+      c.issuer == "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+    ]) && length(azurerm_federated_identity_credential.this) == 4
+    error_message = "Every federated credential trusts the given issuer."
+  }
+
+  assert {
+    condition     = output.oidc_issuer_url == "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+    error_message = "oidc_issuer_url is the given issuer."
+  }
+
+  assert {
+    condition = output.cluster == {
+      cloud           = "azure"
+      name            = "acme-aks"
+      resource_group  = "rg-acme-aks"
+      subscription_id = "22222222-2222-2222-2222-222222222222"
+      endpoint        = "https://acme-aks-given.hcp.eastus2.azmk8s.io:443"
+      ca_certificate  = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
+    }
+    error_message = "The cluster output carries the given endpoint and CA certificate."
+  }
+}
+
+run "cluster_details_issuer_only" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+    }
+  }
+
+  assert {
+    condition     = output.cluster.endpoint == "" && output.cluster.ca_certificate == "" && length(azurerm_federated_identity_credential.this) == 4
+    error_message = "Without an endpoint and CA certificate the cluster output has them empty, and the credentials are still planned."
+  }
+}
+
+run "cluster_details_skips_the_cluster_checks" {
+  command = plan
+
+  # A cluster without the issuer and the add-on would stop the plan and warn,
+  # were it read.
+  override_data {
+    target = data.azurerm_kubernetes_cluster.this
+    values = {
+      oidc_issuer_enabled = false
+      oidc_issuer_url     = ""
+      kube_config = [{
+        host                   = "https://acme-aks.hcp.eastus2.azmk8s.io:443"
+        cluster_ca_certificate = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
+        client_certificate     = ""
+        client_key             = ""
+        password               = ""
+        username               = ""
+      }]
+      key_vault_secrets_provider = []
+    }
+  }
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_federated_identity_credential.this) == 4
+    error_message = "With cluster_details the OIDC and add-on checks are the cluster owner's, and the plan goes on."
+  }
+}
+
+run "older_issuer_form_has_no_tenant_to_check" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://oidc.prod-aks.azure.com/44444444-4444-4444-4444-444444444444/"
+    }
+  }
+
+  assert {
+    condition     = azurerm_federated_identity_credential.this["secrets/autoheal-autoheal-hooks"].issuer == "https://oidc.prod-aks.azure.com/44444444-4444-4444-4444-444444444444/"
+    error_message = "An issuer without a tenant in it is taken as given."
+  }
+}
+
+run "issuer_of_another_tenant_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/55555555-5555-5555-5555-555555555555/44444444-4444-4444-4444-444444444444/"
+    }
+  }
+
+  expect_failures = [terraform_data.cluster_guard]
+}
+
+run "issuer_without_trailing_slash_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
+run "http_issuer_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "http://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
+run "endpoint_without_https_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      endpoint        = "acme-aks.hcp.eastus2.azmk8s.io"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
+run "pem_ca_certificate_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      ca_certificate  = "-----BEGIN CERTIFICATE-----"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
 }

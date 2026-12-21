@@ -82,7 +82,10 @@ full list and the four steps.
    | Azure Kubernetes Service RBAC Admin | The Autoheal namespace only |
 
    Cluster User Role lets us read the OIDC issuer and the connection details of
-   the cluster. We need them to connect the pod identities to the cluster. The
+   the cluster. We need them to connect the pod identities to the cluster. If
+   you would rather not give this role, send us the cluster's OIDC issuer, and
+   its API endpoint and CA certificate if we install the chart. We set them in
+   `cluster_details` of `compositions/azure-cluster` (infra 5.3.0 or later). The
    chart makes Roles and RoleBindings in the namespace. RBAC Admin lets it do
    this. RBAC Writer does not. We need no role on the AKS subnet.
 

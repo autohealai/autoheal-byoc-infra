@@ -309,14 +309,14 @@ With a brought cluster (`existing_aks_cluster_id`), make a second workspace on
 `compositions/azure-cluster`, the same way as Steps 6 to 10. Set its `cluster`
 and `federation` variables (HCL) to the outputs of the same names above. Its
 identity needs Azure Kubernetes Service Cluster User Role on the cluster, which
-the `required_cluster_owner_actions` output lists for the cluster owner. Without
-that role, set its `cluster_details` variable to the cluster's OIDC issuer, and
-the API endpoint and CA certificate if Terraform installs the chart; the run
-then does not read the cluster. When it is the same identity as this
-workspace's, it can already write the federated credentials. The run reads the
-cluster, or takes `cluster_details`, makes one federated credential per
-chart service account, and outputs `cluster` with the endpoint and CA
-certificate. Run it before installing the chart: without the credentials the
+the `required_cluster_owner_actions` output lists for the cluster owner. When
+that identity is the same as this workspace's, it can already write the
+federated credentials. Without the role, set the `cluster_details` variable of
+the second workspace to the cluster's OIDC issuer, and to its API endpoint and
+CA certificate if Terraform installs the chart; the run then does not read the
+cluster. The run reads the cluster, or takes `cluster_details`, makes one
+federated credential per chart service account, and outputs `cluster` with the
+endpoint and CA certificate. Run it before installing the chart: without the credentials the
 chart's pods cannot sign in to Key Vault.
 
 ### Step 12: Install the chart

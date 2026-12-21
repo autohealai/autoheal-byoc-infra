@@ -9,8 +9,8 @@ output "cluster" {
     name            = var.cluster.name
     resource_group  = var.cluster.resource_group
     subscription_id = var.cluster.subscription_id
-    endpoint        = var.cluster_details != null ? var.cluster_details.endpoint : try(nonsensitive(data.azurerm_kubernetes_cluster.this[0].kube_config[0].host), data.azurerm_kubernetes_cluster.this[0].kube_config[0].host)
-    ca_certificate  = var.cluster_details != null ? var.cluster_details.ca_certificate : try(nonsensitive(data.azurerm_kubernetes_cluster.this[0].kube_config[0].cluster_ca_certificate), data.azurerm_kubernetes_cluster.this[0].kube_config[0].cluster_ca_certificate)
+    endpoint        = local.read_cluster ? try(nonsensitive(data.azurerm_kubernetes_cluster.this[0].kube_config[0].host), data.azurerm_kubernetes_cluster.this[0].kube_config[0].host) : var.cluster_details.endpoint
+    ca_certificate  = local.read_cluster ? try(nonsensitive(data.azurerm_kubernetes_cluster.this[0].kube_config[0].cluster_ca_certificate), data.azurerm_kubernetes_cluster.this[0].kube_config[0].cluster_ca_certificate) : var.cluster_details.ca_certificate
   }
 }
 

@@ -26,7 +26,7 @@ cannot connect the two VNets.
 | Redis | Private endpoint | Private endpoint | Public endpoint. **No IP filter**: Azure Managed Redis has none. The access key and TLS protect it |
 | Users and webhooks to the Autoheal proxy | A private address, or a public IP on a cluster you bring | A private address, or a public IP | A public IP, open on TCP 443 and 80 or only to the sources you choose. A private address is possible, but then webhooks from outside cannot reach Autoheal |
 | Encryption of connections to the data resources | TLS | TLS | TLS |
-| Rights of our deployer in the cluster subscription | Contributor and role grants | Cluster User Role (or you give us the cluster's OIDC issuer instead), admin in one namespace, and Network Contributor on the cluster VNet for the DNS links | Cluster User Role (or you give us the cluster's OIDC issuer instead) and admin in one namespace. No role on the network |
+| Rights of our deployer in the cluster subscription | Contributor and role grants | Cluster User Role (or you give us the cluster's OIDC issuer, API endpoint and CA certificate instead), admin in one namespace, and Network Contributor on the cluster VNet for the DNS links | Cluster User Role (or you give us the cluster's OIDC issuer, API endpoint and CA certificate instead) and admin in one namespace. No role on the network |
 | Separation of duties | Low. One team controls the cluster and the data | High. Each team controls its own subscription | High. Each team controls its own subscription |
 | Effect of a mistake in one firewall rule | Small. The data stays private | Small. The data stays private | Large. A wrong rule can expose a data resource to the internet |
 

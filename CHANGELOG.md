@@ -12,14 +12,21 @@ unit shows one changed output line, below.
 
 ### Added
 - `compositions/azure-cluster`: `cluster_details`, for a deployer that may not
-  read the cluster. It takes the cluster's OIDC issuer, and optionally its
-  endpoint and CA certificate, instead of reading the cluster. The composition
-  then reads nothing in the cluster's subscription and needs no Azure
-  Kubernetes Service Cluster User Role. It stops on an issuer that is not
-  `https://` with a `/` at the end, or that names a tenant other than the
-  deployer's. The cluster checks (OIDC issuer on, Key Vault secrets provider
-  add-on) are then the cluster owner's. The default, `null`, reads the cluster
-  as before.
+  read the cluster. It takes the cluster's OIDC issuer, and its endpoint and CA
+  certificate when `compositions/app` installs the chart, instead of reading
+  the cluster. The composition then reads nothing in the cluster's
+  subscription and needs no Azure Kubernetes Service Cluster User Role. It
+  stops on an issuer that is not `https://` with a `/` at the end, and on an
+  endpoint without a CA certificate or the other way round. It warns when the
+  issuer names a tenant other than the deployer's. The issuer is not checked
+  against the cluster. The cluster checks (OIDC issuer on, Key Vault secrets
+  provider add-on) are then the cluster owner's. The default, `null`, reads the
+  cluster as before.
+- `compositions/app`: stops on an empty `cluster.endpoint`, which before left
+  the Kubernetes and Helm providers without a cluster, or with one from the
+  host's environment. It is empty in the `cluster` output of
+  `compositions/azure` for a brought cluster, and of `compositions/azure-cluster`
+  with only an issuer in `cluster_details`.
 
 ### Changed
 - `compositions/azure`: the Cluster User Role line of
@@ -38,9 +45,10 @@ unit shows one changed output line, below.
   under "Changes to Outputs", and no resource change.
 - To move a cluster step to `cluster_details`, set `oidc_issuer_url` to the
   issuer it trusts now (`terragrunt output oidc_issuer_url` in the cluster
-  folder) and plan: the federated credentials show no change. Without
-  `endpoint` and `ca_certificate`, the `cluster` output has them empty, which
-  matters only when `compositions/app` deploys the chart.
+  folder), and `endpoint` and `ca_certificate` to the `cluster` output's when
+  `compositions/app` installs the chart (`terragrunt output cluster`), then
+  plan: the federated credentials must show no change. A change to their
+  `issuer` means a wrong issuer; do not apply.
 
 ## [5.2.3] - 2026-12-17
 

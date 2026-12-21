@@ -127,7 +127,9 @@ real names, IDs and addresses.
    the storage network rule.
 6. Apply `split-public/cluster`. It reads your cluster, checks that the OIDC
    issuer is on, and connects the pod identities to the OIDC issuer of the
-   cluster. It makes nothing in the cluster subscription.
+   cluster. When you sent us the issuer instead of the role, it uses that
+   issuer and does not read your cluster. It makes nothing in the cluster
+   subscription.
 7. Apply `split-public/app` after you add the storage network rule. It installs
    the Autoheal chart in the Autoheal namespace, with the load balancer for the
    proxy on the static public IP.

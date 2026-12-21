@@ -30,7 +30,7 @@ child resources of the identities, in the data subscription.
 |-------|----------|
 | `cluster` | The `cluster` output of `compositions/azure`. Only `name`, `resource_group` and `subscription_id` are read. |
 | `federation` | The `federation` output of `compositions/azure`: the data subscription, and per identity its resource ID and the service accounts it trusts. It is null for a cluster `compositions/azure` created, and the plan stops. |
-| `cluster_details` | Default `null`: the cluster is read. Set it when the deployer may not read the cluster (below): `oidc_issuer_url`, and optional `endpoint` and `ca_certificate`. |
+| `cluster_details` | Default `null`: the cluster is read. Set it when the deployer may not read the cluster (below): `oidc_issuer_url`, and `endpoint` with `ca_certificate` when `compositions/app` installs the chart. |
 | `import_federated_credentials` | Default `false`. Set `true` for one apply when upgrading from 3.x without a sign-in gap (below). |
 
 ## Outputs
@@ -88,6 +88,15 @@ az aks show --resource-group <cluster resource group> --name <cluster> \
   --query oidcIssuerProfile.issuerUrl --output tsv
 ```
 
+When `compositions/app` installs the chart (the `app` folder of the examples),
+the owner also sends the API server address and the CA certificate. These two
+lines of the cluster's kubeconfig hold them, and no credential:
+
+```bash
+az aks get-credentials --resource-group <cluster resource group> --name <cluster> \
+  --file - | grep -E 'server:|certificate-authority-data:'
+```
+
 ```hcl
 inputs = {
   cluster    = dependency.infra.outputs.cluster
@@ -95,9 +104,15 @@ inputs = {
 
   cluster_details = {
     oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/<tenant ID>/<ID>/"
+    endpoint        = "https://<cluster>.hcp.eastus2.azmk8s.io:443" # server
+    ca_certificate  = "<certificate-authority-data>"
   }
 }
 ```
+
+Leave out `endpoint` and `ca_certificate` only when your own pipeline installs
+the chart: the `cluster` output then has them empty, and `compositions/app`
+stops on an empty endpoint. Give both or neither.
 
 The composition then:
 
@@ -108,20 +123,22 @@ The composition then:
   Azure Key Vault provider runs (the add-on `azure-keyvault-secrets-provider`
   or their own install);
 - stops when the issuer is not `https://...` with a `/` at the end, as
-  `az aks show` prints it, or when the issuer names a tenant other than the
-  deployer's.
+  `az aks show` prints it, or when only one of `endpoint` and `ca_certificate`
+  is given;
+- warns when the issuer names a tenant other than the deployer's. A cluster in
+  another tenant works, since the chart signs its pods in to the identities'
+  tenant; otherwise the issuer was copied from the wrong cluster.
 
-Add `endpoint` (`https://<cluster>.hcp.<region>.azmk8s.io:443`) and
-`ca_certificate` (base64, as `certificate-authority-data` in a kubeconfig) only
-when `compositions/app` deploys the chart from the `cluster` output. When your
-own pipeline deploys the chart, leave them out: the `cluster` output then has
-them empty.
+The issuer is not checked against `cluster`: an issuer copied from another
+cluster of the same tenant, dev for prod say, passes the plan, and the pods
+fail to sign in. Copy it with the command above, for the cluster in `cluster`.
+When you move an install that reads the cluster to `cluster_details`, the plan
+must show no change to the federated credentials; a change to their `issuer`
+means the issuer is not the one the pods use now, so do not apply.
 
 The issuer belongs to one cluster. When the cluster is rebuilt, or the OIDC
 issuer is turned off and on, it gets a new one: set the new issuer and apply,
-or the pods fail to sign in. When you move an install that reads the cluster
-to `cluster_details` with the same issuer, the plan shows no change to the
-federated credentials.
+or the pods fail to sign in.
 
 ## Upgrading from 3.x
 
@@ -170,6 +187,7 @@ issuer (stops), a cluster without the CSI add-on (warns), a null `federation`
 and a malformed identity ID (both stop). With `cluster_details`: the cluster
 is not read or checked, the credentials trust the given issuer, the `cluster`
 output carries the given endpoint and CA certificate, an issuer of the older
-form without a tenant is taken, and an issuer of another tenant, an issuer
-without `https://` or the final `/`, an endpoint without `https://` and a CA
-certificate not in base64 stop. They pass on Terraform 1.9 and OpenTofu 1.11.
+form without a tenant is taken, an issuer of another tenant warns, and an
+issuer without `https://` or the final `/`, an endpoint without `https://` or
+with a bad port, a CA certificate not in base64, and an endpoint without a CA
+certificate stop. They pass on Terraform 1.9 and OpenTofu 1.11.

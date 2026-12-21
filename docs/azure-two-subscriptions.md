@@ -103,8 +103,9 @@ real names, IDs and addresses.
    only. It does not read your cluster.
 5. Send you the `required_cluster_owner_actions` and `network` outputs.
 6. Apply `split/cluster`. It reads your cluster, checks that the OIDC issuer is
-   on, and connects the pod identities to the OIDC issuer of the cluster. It
-   makes nothing in the cluster subscription.
+   on, and connects the pod identities to the OIDC issuer of the cluster. When
+   you sent us the issuer instead of the role, it uses that issuer and does not
+   read your cluster. It makes nothing in the cluster subscription.
 7. Apply `split/app` after you connect the VNets. It installs the Autoheal
    chart in the Autoheal namespace.
 8. Make sure that all the pods are ready.

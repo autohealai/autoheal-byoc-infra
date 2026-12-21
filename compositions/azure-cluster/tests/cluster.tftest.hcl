@@ -285,40 +285,6 @@ run "cluster_details_issuer_only" {
   }
 }
 
-run "cluster_details_skips_the_cluster_checks" {
-  command = plan
-
-  # A cluster without the issuer and the add-on would stop the plan and warn,
-  # were it read.
-  override_data {
-    target = data.azurerm_kubernetes_cluster.this
-    values = {
-      oidc_issuer_enabled = false
-      oidc_issuer_url     = ""
-      kube_config = [{
-        host                   = "https://acme-aks.hcp.eastus2.azmk8s.io:443"
-        cluster_ca_certificate = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
-        client_certificate     = ""
-        client_key             = ""
-        password               = ""
-        username               = ""
-      }]
-      key_vault_secrets_provider = []
-    }
-  }
-
-  variables {
-    cluster_details = {
-      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
-    }
-  }
-
-  assert {
-    condition     = length(azurerm_federated_identity_credential.this) == 4
-    error_message = "With cluster_details the OIDC and add-on checks are the cluster owner's, and the plan goes on."
-  }
-}
-
 run "older_issuer_form_has_no_tenant_to_check" {
   command = plan
 
@@ -334,7 +300,7 @@ run "older_issuer_form_has_no_tenant_to_check" {
   }
 }
 
-run "issuer_of_another_tenant_is_rejected" {
+run "issuer_of_another_tenant_warns" {
   command = plan
 
   variables {
@@ -343,7 +309,12 @@ run "issuer_of_another_tenant_is_rejected" {
     }
   }
 
-  expect_failures = [terraform_data.cluster_guard]
+  expect_failures = [check.issuer_tenant]
+
+  assert {
+    condition     = length(azurerm_federated_identity_credential.this) == 4
+    error_message = "A cluster in another tenant warns; the credentials are still planned."
+  }
 }
 
 run "issuer_without_trailing_slash_is_rejected" {
@@ -377,6 +348,7 @@ run "endpoint_without_https_is_rejected" {
     cluster_details = {
       oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
       endpoint        = "acme-aks.hcp.eastus2.azmk8s.io"
+      ca_certificate  = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
     }
   }
 
@@ -389,7 +361,35 @@ run "pem_ca_certificate_is_rejected" {
   variables {
     cluster_details = {
       oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      endpoint        = "https://acme-aks.hcp.eastus2.azmk8s.io:443"
       ca_certificate  = "-----BEGIN CERTIFICATE-----"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
+run "endpoint_with_a_bad_port_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      endpoint        = "https://acme-aks.hcp.eastus2.azmk8s.io:44x3"
+      ca_certificate  = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
+run "endpoint_without_ca_certificate_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      endpoint        = "https://acme-aks.hcp.eastus2.azmk8s.io:443"
     }
   }
 

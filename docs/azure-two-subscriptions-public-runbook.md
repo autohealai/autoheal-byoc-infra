@@ -973,10 +973,14 @@ step 3.
 
 When the deployer may not read the cluster, the cluster owner sends you its
 OIDC issuer instead (`az aks show -g "$AKS_RG" -n "$AKS_NAME" --query
-oidcIssuerProfile.issuerUrl -o tsv`), and you set it in the `cluster_details`
-input of this step (see the README of `compositions/azure-cluster`). The
-Cluster User Role of step 6b is then not needed here, and the plan does not
-check the issuer or the add-on: the cluster owner confirms step 3.
+oidcIssuerProfile.issuerUrl -o tsv`), and the API server address and CA
+certificate that step 11b needs (`az aks get-credentials -g "$AKS_RG" -n
+"$AKS_NAME" --file - | grep -E 'server:|certificate-authority-data:'`). You set
+the three in the `cluster_details` input of this step: `oidc_issuer_url`,
+`endpoint` and `ca_certificate` (see the README of
+`compositions/azure-cluster`). The Cluster User Role of step 6b is then not
+needed here, and the plan does not check the issuer or the add-on: the cluster
+owner confirms step 3.
 
 #### 10: Terragrunt
 

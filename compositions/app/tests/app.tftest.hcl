@@ -352,6 +352,24 @@ run "eks_needs_a_region" {
   expect_failures = [var.cluster]
 }
 
+# The cluster output of compositions/azure for a brought cluster, or of
+# compositions/azure-cluster with only an issuer in cluster_details.
+run "empty_endpoint_is_rejected" {
+  command = plan
+
+  variables {
+    cluster = {
+      cloud          = "azure"
+      name           = "acme-aks"
+      resource_group = "rg-acme-aks"
+      endpoint       = ""
+      ca_certificate = ""
+    }
+  }
+
+  expect_failures = [var.cluster]
+}
+
 run "bad_chart_version" {
   command = plan
 

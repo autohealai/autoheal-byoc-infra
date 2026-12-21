@@ -13,6 +13,6 @@ provider "azurerm" {
 provider "azurerm" {
   alias = "cluster"
   features {}
-  subscription_id                 = var.cluster_details == null ? var.cluster.subscription_id : var.federation.subscription_id
+  subscription_id                 = local.read_cluster ? var.cluster.subscription_id : var.federation.subscription_id
   resource_provider_registrations = "none"
 }

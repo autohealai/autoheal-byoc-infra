@@ -41,7 +41,7 @@ variable "cluster_details" {
     ca_certificate  = optional(string, "")
   })
   default     = null
-  description = "Set it when whoever runs this step may not read the cluster. The cluster is then not read: the federated credentials trust oidc_issuer_url, and the cluster output carries endpoint and ca_certificate (base64), which compositions/app needs only when it deploys the chart itself. The cluster owner confirms the OIDC issuer, workload identity and the Secrets Store CSI driver, which are not checked. Null (the default): the cluster is read."
+  description = "Set it when whoever runs this step may not read the cluster. The cluster is then not read: the federated credentials trust oidc_issuer_url, which is not checked against the cluster, and the cluster output carries endpoint and ca_certificate (base64). Give both when compositions/app installs the chart; leave both out when your own pipeline does. The cluster owner confirms the OIDC issuer, workload identity and the Secrets Store CSI driver, which are not checked. Null (the default): the cluster is read."
 
   validation {
     condition     = var.cluster_details == null ? true : can(regex("^https://[^/?#\\s]+(/[^/?#\\s]+)+/$", var.cluster_details.oidc_issuer_url))
@@ -49,13 +49,21 @@ variable "cluster_details" {
   }
 
   validation {
-    condition     = var.cluster_details == null ? true : var.cluster_details.endpoint == "" || can(regex("^https://[^/?#\\s]+(:[0-9]+)?/?$", var.cluster_details.endpoint))
+    condition     = var.cluster_details == null ? true : var.cluster_details.endpoint == "" || can(regex("^https://[^/?#:\\s]+(:[0-9]+)?/?$", var.cluster_details.endpoint))
     error_message = "cluster_details.endpoint must be the cluster's API server address, such as https://<cluster>.hcp.<region>.azmk8s.io:443, or empty."
   }
 
   validation {
     condition     = var.cluster_details == null ? true : var.cluster_details.ca_certificate == "" || can(regex("^-----BEGIN CERTIFICATE-----", base64decode(var.cluster_details.ca_certificate)))
     error_message = "cluster_details.ca_certificate must be the cluster's CA certificate in base64, as certificate-authority-data in a kubeconfig, or empty."
+  }
+
+  # The API server's certificate is signed by the cluster's own CA, so an
+  # endpoint without it fails TLS in compositions/app, and the CA alone is of
+  # no use.
+  validation {
+    condition     = var.cluster_details == null ? true : (var.cluster_details.endpoint == "") == (var.cluster_details.ca_certificate == "")
+    error_message = "cluster_details needs endpoint and ca_certificate together, or neither: the API server's certificate is signed by the cluster's own CA."
   }
 }
 

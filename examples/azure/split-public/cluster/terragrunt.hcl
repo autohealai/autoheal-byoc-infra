@@ -47,12 +47,16 @@ inputs = {
   # When whoever runs this unit may not read the cluster (infra 5.3.0 or
   # later): the cluster owner sends its OIDC issuer, from
   #   az aks show -g <group> -n <cluster> --query oidcIssuerProfile.issuerUrl -o tsv
+  # and, since ../app installs the chart, the server and
+  # certificate-authority-data lines of its kubeconfig, from
+  #   az aks get-credentials -g <group> -n <cluster> --file - | grep -E 'server:|certificate-authority-data:'
   # The cluster is then not read or checked; its owner confirms the OIDC issuer,
-  # workload identity and the Key Vault CSI driver. Add endpoint and
-  # ca_certificate only when ../app deploys the chart. See the README of
+  # workload identity and the Key Vault CSI driver. See the README of
   # compositions/azure-cluster.
   # cluster_details = {
   #   oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/<tenant ID>/<ID>/"
+  #   endpoint        = "https://<cluster>.hcp.eastus2.azmk8s.io:443"
+  #   ca_certificate  = "<certificate-authority-data>"
   # }
 
   # Only when upgrading an install from infra 3.x, and for one apply: take over

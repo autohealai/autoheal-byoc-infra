@@ -4,6 +4,66 @@ All notable changes to this repo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [SemVer](https://semver.org/). One version covers the whole repo.
 
+## [5.3.0] - 2026-12-20
+
+The cluster step of a brought AKS cluster can run without reading the cluster.
+An install moving from 5.2.3 plans no resource changes in any unit. The infra
+unit shows one changed output line, and an app unit with an empty cluster
+endpoint a warning, below.
+
+### Added
+- `compositions/azure-cluster`: `cluster_details`, for a deployer that may not
+  read the cluster. It takes the cluster's OIDC issuer, and its endpoint and CA
+  certificate when `compositions/app` installs the chart, instead of reading
+  the cluster. The composition then reads nothing in the cluster's
+  subscription and needs no Azure Kubernetes Service Cluster User Role. It
+  stops on an issuer that is not `https://` with a `/` at the end, and on an
+  endpoint without a CA certificate or the other way round. It warns when the
+  issuer names a tenant other than the deployer's, or than `tenant_id` when the
+  cluster is in another tenant. The issuer is not checked against the cluster.
+  The cluster checks (OIDC issuer on, Key Vault secrets provider add-on) are
+  then the cluster owner's. The default, `null`, reads the cluster as before.
+
+### Changed
+- `compositions/azure`: the Cluster User Role line of
+  `required_cluster_owner_actions` says the role is not needed when the
+  cluster step gets `cluster_details`.
+- `README.md`, `docs` and `examples`: infra 5.3.0.
+- `examples/azure/split/cluster`, `split-istio/cluster` and
+  `split-public/cluster`: a comment pointing to `cluster_details`.
+- `docs/azure-two-subscriptions-public-runbook.md`: step 10 without the
+  Cluster User Role, and a kubeconfig for kubectl built from the cluster's API
+  endpoint and CA certificate, for a deployer without the role.
+- `docs/azure-two-subscriptions.md`, `docs/azure-two-subscriptions-public.md`,
+  `docs/terraform-enterprise.md` and `docs/azure-subscription-options.md`: the
+  Cluster User Role can be replaced by the cluster's OIDC issuer, with its API
+  endpoint and CA certificate when Terraform installs the chart or when the
+  deployer runs kubectl.
+
+### Deprecated
+- `compositions/app`: an empty `cluster.endpoint` warns at plan, and infra
+  6.0.0 will stop on it. The Kubernetes and Helm providers then have no
+  cluster, or take one from the host's environment (`KUBE_HOST`,
+  `KUBE_CONFIG_PATH`). It is empty in the `cluster` output of
+  `compositions/azure` for a brought cluster, and of
+  `compositions/azure-cluster` with only an issuer in `cluster_details`.
+
+### Upgrading from 5.2.3
+- Nothing to do for an install wired as in the examples. The infra unit's
+  plan shows the new Cluster User Role line under "Changes to Outputs", and no
+  resource change.
+- An app unit that gets the `cluster` output of `compositions/azure` for a
+  brought cluster now warns at plan on the empty endpoint. Its providers take
+  the cluster from the host's environment. Pass the `cluster` output of
+  `compositions/azure-cluster` instead, as the `split` examples do, before
+  infra 6.0.0, which stops on it.
+- To move a cluster step to `cluster_details`, set `oidc_issuer_url` to the
+  issuer it trusts now (`terragrunt output oidc_issuer_url` in the cluster
+  folder), and `endpoint` and `ca_certificate` to the `cluster` output's when
+  `compositions/app` installs the chart (`terragrunt output cluster`), then
+  plan: the federated credentials must show no change. A change to their
+  `issuer` means a wrong issuer; do not apply.
+
 ## [5.2.3] - 2026-12-17
 
 Two fixes on Azure. An install moving from 5.2.2 plans no changes, except an

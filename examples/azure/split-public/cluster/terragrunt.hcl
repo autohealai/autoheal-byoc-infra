@@ -7,7 +7,7 @@
 # Whoever runs it needs Azure Kubernetes Service Cluster User Role on the
 # cluster (the required_cluster_owner_actions output of ../infra lists it), and
 # write on the workload identities in the data subscription, which the
-# principal that ran ../infra has.
+# principal that ran ../infra has. Without the role, see cluster_details below.
 
 locals { v = read_terragrunt_config(find_in_parent_folders("versions.hcl")).locals }
 
@@ -43,6 +43,9 @@ dependency "infra" {
 inputs = {
   cluster    = dependency.infra.outputs.cluster
   federation = dependency.infra.outputs.federation
+
+  # Without the Cluster User Role, set cluster_details instead: see "When you
+  # may not read the cluster" in the README of compositions/azure-cluster.
 
   # Only when upgrading an install from infra 3.x, and for one apply: take over
   # the federated credentials ../infra made instead of creating them, so pods

@@ -66,11 +66,16 @@ objects.
    | Network Contributor | The cluster VNet |
 
    Cluster User Role lets us read the OIDC issuer and the connection details of
-   the cluster. We need them to connect the pod identities to the cluster. The
-   chart makes Roles and RoleBindings in the namespace. RBAC Admin lets it do
-   this. RBAC Writer does not. We use Network Contributor only to link our
-   private DNS zones to your VNet. If your own DNS resolves these zones for
-   your VNet, we do not link them and do not need this role.
+   the cluster. We need them to connect the pod identities to the cluster. If
+   you would rather not give this role, send us the cluster's OIDC issuer, API
+   endpoint and CA certificate. We set them in `cluster_details` of
+   `compositions/azure-cluster` (infra 5.3.0 or later). `az aks get-credentials`
+   needs the role too, so we build our kubeconfig from the endpoint and CA
+   certificate; `kubectl` and Helm then have only the rights of RBAC Admin in
+   the namespace. The chart makes Roles and RoleBindings in the namespace.
+   RBAC Admin lets it do this. RBAC Writer does not. We use Network Contributor
+   only to link our private DNS zones to your VNet. If your own DNS resolves
+   these zones for your VNet, we do not link them and do not need this role.
 
 5. Pick a free IP address in the AKS subnet for the Autoheal proxy.
 6. Send us the cluster resource ID, the AKS subnet resource ID, the IP address
@@ -100,8 +105,9 @@ real names, IDs and addresses.
    only. It does not read your cluster.
 5. Send you the `required_cluster_owner_actions` and `network` outputs.
 6. Apply `split/cluster`. It reads your cluster, checks that the OIDC issuer is
-   on, and connects the pod identities to the OIDC issuer of the cluster. It
-   makes nothing in the cluster subscription.
+   on, and connects the pod identities to the OIDC issuer of the cluster. When
+   you sent us the issuer instead of the role, it uses that issuer and does not
+   read your cluster. It makes nothing in the cluster subscription.
 7. Apply `split/app` after you connect the VNets. It installs the Autoheal
    chart in the Autoheal namespace.
 8. Make sure that all the pods are ready.

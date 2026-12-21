@@ -28,7 +28,7 @@ gateway:
 - The chart adds Istio VirtualServices bound to the gateway. It makes no
   Gateway and no load balancer.
 
-It uses autoheal-byoc-infra **v5.2.3** and chart **1.0.0-rc.24**.
+It uses autoheal-byoc-infra **v5.3.0** and chart **1.0.0-rc.24**.
 
 ## Before you start: what the cluster owner provides
 

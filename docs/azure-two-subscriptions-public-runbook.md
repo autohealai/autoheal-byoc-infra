@@ -7,7 +7,7 @@ subscription**). The two VNets are not connected. The data services use public
 endpoints with firewalls, and users and webhooks reach Autoheal on a public IP.
 [The one-pager](azure-two-subscriptions-public.md) explains the layout, and
 [the comparison](azure-subscription-options.md) shows its limits. The runbook
-uses autoheal-byoc-infra **v5.2.3**. When a shared Istio gateway in the cluster
+uses autoheal-byoc-infra **v5.3.0**. When a shared Istio gateway in the cluster
 takes all outside traffic, follow
 [the shared Istio gateway quickstart](azure-shared-istio-quickstart.md)
 instead; it links back to the steps here.
@@ -83,6 +83,7 @@ The runbook has two roles. One person can do both:
 - [Edge cases and references](#edge-cases-and-references)
   - [Entra ID or Azure RBAC is off](#entra-id-or-azure-rbac-is-off)
   - [Your machine cannot reach the API server](#your-machine-cannot-reach-the-api-server)
+  - [kubectl without the Cluster User Role](#kubectl-without-the-cluster-user-role)
   - [You cannot make the namespace](#you-cannot-make-the-namespace)
   - [The cluster uses the VNet that AKS made](#the-cluster-uses-the-vnet-that-aks-made)
   - [Key Vault service endpoint on the subnet](#key-vault-service-endpoint-on-the-subnet)
@@ -533,7 +534,11 @@ It must show one or more addresses. For another `outboundType`, see
 
 Cluster User Role lets the deployer read the cluster and its connection details
 in step 10. RBAC Admin on the namespace lets the chart make its Roles and
-RoleBindings there in step 11. The deployer needs no role on the AKS subnet:
+RoleBindings there in step 11. The deployer needs no role on the AKS subnet.
+If you do not give the deployer the Cluster User Role, leave its line out of
+the command below, and send the deployer the three values of step 10 for
+`cluster_details`. The deployer then runs `kubectl` and Helm as in
+[kubectl without the Cluster User Role](#kubectl-without-the-cluster-user-role):
 
 ```bash
 export AKS_ID=$(az aks show -g "$AKS_RG" -n "$AKS_NAME" --query id -o tsv)
@@ -589,7 +594,7 @@ files that are there already, so it does not overwrite your edits:
 
 ```bash
 mkdir -p "$WORK_DIR" && cd "$WORK_DIR"
-[ -d autoheal-byoc-infra ] || git clone --branch v5.2.3 https://github.com/autohealai/autoheal-byoc-infra.git
+[ -d autoheal-byoc-infra ] || git clone --branch v5.3.0 https://github.com/autohealai/autoheal-byoc-infra.git
 mkdir -p acme-autoheal
 [ -e acme-autoheal/root.hcl ] || cp autoheal-byoc-infra/examples/azure/root.hcl acme-autoheal/
 [ -e acme-autoheal/prod ] || cp -R autoheal-byoc-infra/examples/azure/split-public acme-autoheal/prod
@@ -634,7 +639,7 @@ az role assignment create --assignee "$APP_ID" --role "User Access Administrator
 Part B in [terraform-enterprise.md](terraform-enterprise.md):
 
 - Make the workspace `autoheal-infra-prod`, with the Terraform working
-  directory `compositions/azure`, on a branch of your copy at the tag v5.2.3. Set the workspace Terraform version to 1.7 or later.
+  directory `compositions/azure`, on a branch of your copy at the tag v5.3.0. Set the workspace Terraform version to 1.7 or later.
 - Add the four environment variables for the sign-in. `ARM_SUBSCRIPTION_ID`
   is `$DATA_SUB`. The composition does not read the cluster, so this workspace
   needs no access to the cluster subscription.
@@ -971,6 +976,20 @@ secrets provider add-on is off. That is fine when the cluster has its own
 Secrets Store CSI driver with the Azure Key Vault provider; otherwise do
 step 3.
 
+When the deployer may not read the cluster, the cluster owner sends you its
+OIDC issuer instead (`az aks show -g "$AKS_RG" -n "$AKS_NAME" --query
+oidcIssuerProfile.issuerUrl -o tsv`), and the API server address and CA
+certificate that step 11b needs (`az aks get-credentials -g "$AKS_RG" -n
+"$AKS_NAME" --file - | grep -E 'server:|certificate-authority-data:'`). You set
+the three in the `cluster_details` input of this step: `oidc_issuer_url`,
+`endpoint` and `ca_certificate` (see the README of
+`compositions/azure-cluster`). The Cluster User Role of step 6b is then not
+needed here, and the plan does not check the issuer or the add-on: the cluster
+owner confirms step 3. `az aks get-credentials` needs that role too, so for
+`kubectl` and Helm in steps 11b and 12 you build a kubeconfig from the same
+server address and CA certificate: see
+[kubectl without the Cluster User Role](#kubectl-without-the-cluster-user-role).
+
 #### 10: Terragrunt
 
 The `cluster` folder reads the outputs of the `infra` folder itself:
@@ -993,7 +1012,11 @@ name and the subject. Each subject is
    `cluster` and `federation`.
 2. In the cluster workspace, open **Variables**, and add two variables of the
    category **Terraform**, `cluster` and `federation`, with **HCL** ticked. The
-   values are the ones from item 1.
+   values are the ones from item 1. When the workspace identity may not read
+   the cluster, add a third, `cluster_details`, with **HCL** ticked, and the
+   values the cluster owner sent:
+   `{ oidc_issuer_url = "...", endpoint = "...", ca_certificate = "..." }`.
+   Without it the run reads the cluster and fails with `AuthorizationFailed`.
 3. Click **Actions**, then **Start new run**. Read the plan, then click
    **Confirm & Apply**.
 4. Open the **Outputs** tab of the cluster workspace. `federated_credentials`
@@ -1105,7 +1128,9 @@ certificate from the `cluster` folder of step 10.
 #### 11b: Terraform Enterprise
 
 The workers have no `kubelogin`, so you install the chart from your machine
-with Helm. Helm signs in as you, with the access from step 4:
+with Helm. Helm signs in as you, with the kubeconfig of step 4a, or of
+[kubectl without the Cluster User Role](#kubectl-without-the-cluster-user-role)
+when you do not have that role:
 
 ```bash
 cd "$WORK_DIR"
@@ -1115,6 +1140,10 @@ helm upgrade --install autoheal oci://public.ecr.aws/e4h3h0d9/charts/autoheal \
 ```
 
 ## Step 12: Check that it works
+
+The `kubectl` commands use the kubeconfig of step 4a, or of
+[kubectl without the Cluster User Role](#kubectl-without-the-cluster-user-role)
+when you do not have that role.
 
 ### 12a. Check the pods
 
@@ -1555,6 +1584,7 @@ before you apply step 9a.
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Step 4b shows `Error from server (Forbidden)`                                         | You have no Kubernetes rights in the cluster                                                            | See [You cannot make the namespace](#you-cannot-make-the-namespace)                                                    |
 | Step 4a or step 11b times out with `dial tcp <address>:443: i/o timeout`              | Your machine cannot reach the API server                                                                | See [Your machine cannot reach the API server](#your-machine-cannot-reach-the-api-server)                              |
+| `az aks get-credentials` fails with `AuthorizationFailed` on `listClusterUserCredential/action` | You do not have the Cluster User Role                                                     | See [kubectl without the Cluster User Role](#kubectl-without-the-cluster-user-role)                                    |
 | Step 8d shows `Set TF_VAR_tls_certificate`                                            | `jq` did not find the certificate files                                                                 | Check `TLS_CERT_FILE` and `TLS_KEY_FILE` in step 1b. See [Get a TLS certificate](#get-a-tls-certificate)               |
 | Step 9a fails with `registering resource provider ... connection may have been reset` | A network break while Terraform registered the resource providers                                       | Run the command again                                                                                                  |
 | Step 9a stops on "workload_egress_ip_ranges"                                          | An input from step 8b is missing or private                                                             | Set it as the message says                                                                                             |
@@ -1564,7 +1594,7 @@ before you apply step 9a.
 | Step 9a fails with `RequestDisallowedByPolicy`                                        | An Azure Policy denies a setting of the resource. The message names the policy                          | Send us the message. From 4.1.2 the storage account allows no anonymous read                                           |
 | Step 9a fails on Postgres: `The value of the 'Version' should be in: []`              | The subscription may not create a Postgres flexible server in `$LOCATION`                               | Run `az postgres flexible-server list-skus -l "$LOCATION"`. If empty, ask Azure support for region access              |
 | Step 9c fails with `AuthorizationFailed` or a service endpoint error                  | No `Microsoft.Storage` service endpoint on the subnet, or no right on the subnet or the storage account | Do step 4d, and check the two rights in step 9c                                                                        |
-| Step 10 fails to read the cluster                                                     | The Cluster User Role is not in effect yet, or was given to another identity                            | Wait 10 minutes and apply again. With Terraform Enterprise: check that `DEPLOYER_ID` is the workspace identity         |
+| Step 10 fails to read the cluster                                                     | The Cluster User Role is not in effect yet, or was given to another identity                            | Wait 10 minutes and apply again. With Terraform Enterprise: check that `DEPLOYER_ID` is the workspace identity. If the deployer may not have the role, set `cluster_details` (step 10) |
 | Step 10 stops on "has no OIDC issuer"                                                 | The OIDC issuer or workload identity is off                                                             | Do step 3, then apply step 10 again                                                                                    |
 | With Terraform Enterprise: the run fails to sign in to Azure                          | The OIDC links of step 1c or the environment variables of step 7b                                       | Check Step 4 of Part A and Step 8 of Part B in [terraform-enterprise.md](terraform-enterprise.md), for both workspaces |
 | Step 11b fails with Forbidden                                                         | The namespace role is missing or not in effect yet, or the namespace is not `$K8S_NAMESPACE`            | Check step 6b and step 8c, wait, then try again                                                                        |
@@ -1810,6 +1840,39 @@ example over a VPN or from a VM in a connected VNet.
 
 - [Authorized IP address ranges for the AKS API server](https://learn.microsoft.com/azure/aks/api-server-authorized-ip-ranges)
 - [Private AKS clusters](https://learn.microsoft.com/azure/aks/private-clusters)
+
+### kubectl without the Cluster User Role
+
+`az aks get-credentials` downloads the kubeconfig from Azure, which needs the
+Azure Kubernetes Service Cluster User Role. When the cluster owner does not
+give you that role and you set `cluster_details` in step 10, build the
+kubeconfig yourself from the server address and CA certificate they sent. What
+`kubectl` and Helm may do comes from your Azure RBAC roles in the cluster, such
+as RBAC Admin on the namespace from step 6b, not from the Cluster User Role.
+
+```bash
+export AKS_SERVER="<server>"                       # https://<cluster>.hcp.<region>.azmk8s.io:443
+export AKS_CA="<certificate-authority-data>"
+export KUBECONFIG="$WORK_DIR/kubeconfig-$AKS_NAME"
+kubectl config set-cluster "$AKS_NAME" --server "$AKS_SERVER"
+kubectl config set "clusters.$AKS_NAME.certificate-authority-data" "$AKS_CA"
+kubectl config set-credentials "$AKS_NAME" \
+  --exec-api-version client.authentication.k8s.io/v1beta1 --exec-command kubelogin \
+  --exec-arg=get-token --exec-arg=--login --exec-arg=azurecli \
+  --exec-arg=--server-id --exec-arg=6dae42f8-4368-4678-94ff-3960e28e3630
+kubectl config set-context "$AKS_NAME" --cluster "$AKS_NAME" --user "$AKS_NAME" --namespace "$K8S_NAMESPACE"
+kubectl config use-context "$AKS_NAME"
+kubectl get pods -n "$K8S_NAMESPACE"
+```
+
+The file holds no credential: `kubelogin` gets a token from your `az login`
+each time. `6dae42f8-4368-4678-94ff-3960e28e3630` is the AKS Entra ID server
+application, the same in every tenant. The user entry is the one that
+`kubelogin convert-kubeconfig -l azurecli` writes in step 4a. The last command
+shows `No resources found` before step 11, and the pods after.
+`Forbidden` means the namespace role of step 6b is missing or not in effect
+yet. Commands outside the namespace, such as `kubectl get nodes`, need a role
+on the whole cluster. In a new shell, export `KUBECONFIG` again.
 
 ### You cannot make the namespace
 

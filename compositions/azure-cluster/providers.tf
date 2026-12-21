@@ -7,10 +7,12 @@ provider "azurerm" {
 }
 
 # The cluster's subscription. Only the cluster is read through it, so nothing is
-# created there and no resource provider is registered.
+# created there and no resource provider is registered. With cluster_details
+# nothing is read through it either, so it points at the identities'
+# subscription, which the deployer can reach.
 provider "azurerm" {
   alias = "cluster"
   features {}
-  subscription_id                 = var.cluster.subscription_id
+  subscription_id                 = local.read_cluster ? var.cluster.subscription_id : var.federation.subscription_id
   resource_provider_registrations = "none"
 }

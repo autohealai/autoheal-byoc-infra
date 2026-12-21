@@ -352,6 +352,30 @@ run "eks_needs_a_region" {
   expect_failures = [var.cluster]
 }
 
+# The cluster output of compositions/azure for a brought cluster, or of
+# compositions/azure-cluster with only an issuer in cluster_details. A warning
+# until infra 6.0.0: the plan goes on.
+run "empty_endpoint_warns" {
+  command = plan
+
+  variables {
+    cluster = {
+      cloud          = "azure"
+      name           = "acme-aks"
+      resource_group = "rg-acme-aks"
+      endpoint       = ""
+      ca_certificate = ""
+    }
+  }
+
+  expect_failures = [check.cluster_endpoint]
+
+  assert {
+    condition     = helm_release.autoheal.chart == "autoheal"
+    error_message = "An empty endpoint must warn, not stop the plan."
+  }
+}
+
 run "bad_chart_version" {
   command = plan
 

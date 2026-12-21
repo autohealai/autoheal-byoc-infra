@@ -82,9 +82,15 @@ full list and the four steps.
    | Azure Kubernetes Service RBAC Admin | The Autoheal namespace only |
 
    Cluster User Role lets us read the OIDC issuer and the connection details of
-   the cluster. We need them to connect the pod identities to the cluster. The
-   chart makes Roles and RoleBindings in the namespace. RBAC Admin lets it do
-   this. RBAC Writer does not. We need no role on the AKS subnet.
+   the cluster. We need them to connect the pod identities to the cluster. If
+   you would rather not give this role, send us the cluster's OIDC issuer, API
+   endpoint and CA certificate. We set them in `cluster_details` of
+   `compositions/azure-cluster` (infra 5.3.0 or later). `az aks get-credentials`
+   needs the role too, so we build our kubeconfig from the endpoint and CA
+   certificate; `kubectl` and Helm then have only the rights of RBAC Admin in
+   the namespace. The chart makes Roles and RoleBindings in the namespace.
+   RBAC Admin lets it do this. RBAC Writer does not. We need no role on the AKS
+   subnet.
 
 5. Turn on the `Microsoft.Storage` service endpoint on the AKS subnet.
 6. Make a Standard static public IP in the node resource group of the cluster
@@ -124,7 +130,9 @@ real names, IDs and addresses.
    the storage network rule.
 6. Apply `split-public/cluster`. It reads your cluster, checks that the OIDC
    issuer is on, and connects the pod identities to the OIDC issuer of the
-   cluster. It makes nothing in the cluster subscription.
+   cluster. When you sent us the issuer instead of the role, it uses that
+   issuer and does not read your cluster. It makes nothing in the cluster
+   subscription.
 7. Apply `split-public/app` after you add the storage network rule. It installs
    the Autoheal chart in the Autoheal namespace, with the load balancer for the
    proxy on the static public IP.

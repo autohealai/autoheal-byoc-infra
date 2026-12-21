@@ -7,7 +7,7 @@
 # Whoever runs it needs Azure Kubernetes Service Cluster User Role on the
 # cluster (the required_cluster_owner_actions output of ../infra lists it), and
 # write on the workload identities in the data subscription, which the
-# principal that ran ../infra has. Without the role, set cluster_details below.
+# principal that ran ../infra has. Without the role, see cluster_details below.
 
 locals { v = read_terragrunt_config(find_in_parent_folders("versions.hcl")).locals }
 
@@ -44,20 +44,8 @@ inputs = {
   cluster    = dependency.infra.outputs.cluster
   federation = dependency.infra.outputs.federation
 
-  # When whoever runs this unit may not read the cluster (infra 5.3.0 or
-  # later): the cluster owner sends its OIDC issuer, from
-  #   az aks show -g <group> -n <cluster> --query oidcIssuerProfile.issuerUrl -o tsv
-  # and, since ../app installs the chart, the server and
-  # certificate-authority-data lines of its kubeconfig, from
-  #   az aks get-credentials -g <group> -n <cluster> --file - | grep -E 'server:|certificate-authority-data:'
-  # The cluster is then not read or checked; its owner confirms the OIDC issuer,
-  # workload identity and the Key Vault CSI driver. See the README of
-  # compositions/azure-cluster.
-  # cluster_details = {
-  #   oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/<tenant ID>/<ID>/"
-  #   endpoint        = "https://<cluster>.hcp.eastus2.azmk8s.io:443"
-  #   ca_certificate  = "<certificate-authority-data>"
-  # }
+  # Without the Cluster User Role, set cluster_details instead: see "When you
+  # may not read the cluster" in the README of compositions/azure-cluster.
 
   # Only when upgrading an install from infra 3.x, and for one apply: take over
   # the federated credentials ../infra made instead of creating them, so pods

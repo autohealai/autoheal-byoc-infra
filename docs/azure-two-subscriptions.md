@@ -67,13 +67,15 @@ objects.
 
    Cluster User Role lets us read the OIDC issuer and the connection details of
    the cluster. We need them to connect the pod identities to the cluster. If
-   you would rather not give this role, send us the cluster's OIDC issuer, and
-   its API endpoint and CA certificate if we install the chart. We set them in
-   `cluster_details` of `compositions/azure-cluster` (infra 5.3.0 or later). The
-   chart makes Roles and RoleBindings in the namespace. RBAC Admin lets it do
-   this. RBAC Writer does not. We use Network Contributor only to link our
-   private DNS zones to your VNet. If your own DNS resolves these zones for
-   your VNet, we do not link them and do not need this role.
+   you would rather not give this role, send us the cluster's OIDC issuer, API
+   endpoint and CA certificate. We set them in `cluster_details` of
+   `compositions/azure-cluster` (infra 5.3.0 or later). `az aks get-credentials`
+   needs the role too, so we build our kubeconfig from the endpoint and CA
+   certificate; `kubectl` and Helm then have only the rights of RBAC Admin in
+   the namespace. The chart makes Roles and RoleBindings in the namespace.
+   RBAC Admin lets it do this. RBAC Writer does not. We use Network Contributor
+   only to link our private DNS zones to your VNet. If your own DNS resolves
+   these zones for your VNet, we do not link them and do not need this role.
 
 5. Pick a free IP address in the AKS subnet for the Autoheal proxy.
 6. Send us the cluster resource ID, the AKS subnet resource ID, the IP address

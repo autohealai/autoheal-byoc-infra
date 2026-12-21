@@ -316,7 +316,10 @@ Service Cluster User Role on the cluster. The `required_cluster_owner_actions`
 output lists the role for the cluster owner. When the owner does not give the
 role, add a `cluster_details` variable (HCL) instead, with the cluster's OIDC
 issuer, and with its API endpoint and CA certificate if Terraform installs the
-chart. The run then does not read the cluster.
+chart. The run then does not read the cluster. `az aks get-credentials` needs
+the role too: to run Helm or `kubectl` without it, build the kubeconfig from
+the endpoint and CA certificate, as in
+[kubectl without the Cluster User Role](azure-two-subscriptions-public-runbook.md#kubectl-without-the-cluster-user-role).
 
 The run makes one federated credential per chart service account, and outputs
 `cluster`. Its endpoint and CA certificate are the ones read from the cluster,

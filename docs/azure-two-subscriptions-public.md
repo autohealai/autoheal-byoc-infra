@@ -83,11 +83,14 @@ full list and the four steps.
 
    Cluster User Role lets us read the OIDC issuer and the connection details of
    the cluster. We need them to connect the pod identities to the cluster. If
-   you would rather not give this role, send us the cluster's OIDC issuer, and
-   its API endpoint and CA certificate if we install the chart. We set them in
-   `cluster_details` of `compositions/azure-cluster` (infra 5.3.0 or later). The
-   chart makes Roles and RoleBindings in the namespace. RBAC Admin lets it do
-   this. RBAC Writer does not. We need no role on the AKS subnet.
+   you would rather not give this role, send us the cluster's OIDC issuer, API
+   endpoint and CA certificate. We set them in `cluster_details` of
+   `compositions/azure-cluster` (infra 5.3.0 or later). `az aks get-credentials`
+   needs the role too, so we build our kubeconfig from the endpoint and CA
+   certificate; `kubectl` and Helm then have only the rights of RBAC Admin in
+   the namespace. The chart makes Roles and RoleBindings in the namespace.
+   RBAC Admin lets it do this. RBAC Writer does not. We need no role on the AKS
+   subnet.
 
 5. Turn on the `Microsoft.Storage` service endpoint on the AKS subnet.
 6. Make a Standard static public IP in the node resource group of the cluster

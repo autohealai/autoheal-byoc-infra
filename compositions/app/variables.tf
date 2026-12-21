@@ -19,13 +19,6 @@ variable "cluster" {
     condition     = var.cluster.cloud != "aws" || var.cluster.region != ""
     error_message = "cluster.region is required on AWS: aws eks get-token needs it."
   }
-
-  # Without an endpoint the providers have no cluster to talk to, or take one
-  # from the host's environment, which may be another cluster.
-  validation {
-    condition     = var.cluster.endpoint != ""
-    error_message = "cluster.endpoint is empty. For an AKS cluster you bring, pass the cluster output of compositions/azure-cluster, not of compositions/azure. When that step has cluster_details, give its endpoint and ca_certificate."
-  }
 }
 
 variable "infra_values" {

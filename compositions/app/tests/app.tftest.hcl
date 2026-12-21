@@ -353,8 +353,9 @@ run "eks_needs_a_region" {
 }
 
 # The cluster output of compositions/azure for a brought cluster, or of
-# compositions/azure-cluster with only an issuer in cluster_details.
-run "empty_endpoint_is_rejected" {
+# compositions/azure-cluster with only an issuer in cluster_details. A warning
+# until infra 6.0.0: the plan goes on.
+run "empty_endpoint_warns" {
   command = plan
 
   variables {
@@ -367,7 +368,12 @@ run "empty_endpoint_is_rejected" {
     }
   }
 
-  expect_failures = [var.cluster]
+  expect_failures = [check.cluster_endpoint]
+
+  assert {
+    condition     = helm_release.autoheal.chart == "autoheal"
+    error_message = "An empty endpoint must warn, not stop the plan."
+  }
 }
 
 run "bad_chart_version" {

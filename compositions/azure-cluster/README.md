@@ -80,8 +80,9 @@ The `app` folder takes `cluster = dependency.cluster.outputs.cluster`, and
 
 ## When you may not read the cluster
 
-Some cluster owners do not give the deployer a role on the cluster. Then the
-owner sends you the cluster's OIDC issuer, and you set it in `cluster_details`:
+Some cluster owners do not give the deployer the Azure Kubernetes Service
+Cluster User Role, which reads the cluster. Then the owner sends you the
+cluster's OIDC issuer, and you set it in `cluster_details`:
 
 ```bash
 az aks show --resource-group <cluster resource group> --name <cluster> \
@@ -89,8 +90,9 @@ az aks show --resource-group <cluster resource group> --name <cluster> \
 ```
 
 When `compositions/app` installs the chart (the `app` folder of the examples),
-the owner also sends the API server address and the CA certificate. These two
-lines of the cluster's kubeconfig hold them, and no credential:
+or when you run `kubectl`, the owner also sends the API server address and the
+CA certificate. These two lines of the cluster's kubeconfig hold them, and no
+credential:
 
 ```bash
 az aks get-credentials --resource-group <cluster resource group> --name <cluster> \
@@ -112,7 +114,14 @@ inputs = {
 
 Leave out `endpoint` and `ca_certificate` only when your own pipeline installs
 the chart: the `cluster` output then has them empty, and `compositions/app`
-stops on an empty endpoint. Give both or neither.
+warns on an empty endpoint (infra 6.0.0 will stop on it). Give both or neither.
+
+Without the role, `az aks get-credentials` fails for you too. To run `kubectl`
+or Helm yourself, build a kubeconfig from the same server address and CA
+certificate, as in
+[kubectl without the Cluster User Role](../../docs/azure-two-subscriptions-public-runbook.md#kubectl-without-the-cluster-user-role).
+What they may do then comes from your Azure RBAC roles in the cluster, such as
+Azure Kubernetes Service RBAC Admin on the namespace.
 
 The composition then:
 
@@ -196,6 +205,6 @@ output carries the given endpoint and CA certificate, an issuer of the older
 form without a tenant is taken, an issuer of another tenant warns unless
 `tenant_id` names that tenant, an issuer not in `tenant_id` warns, and an
 issuer without `https://` or the final `/`, an endpoint without `https://` or
-with a bad port, a CA certificate not in base64, an endpoint without a CA
-certificate or the other way round, and a `tenant_id` that is not a GUID
-stop. They pass on Terraform 1.9 and OpenTofu 1.11.
+with a port that is not a number, a CA certificate not in base64, an endpoint
+without a CA certificate or the other way round, and a `tenant_id` that is not
+a GUID stop. They pass on Terraform 1.9 and OpenTofu 1.11.

@@ -8,7 +8,8 @@ All notable changes to this repo are documented here. Format follows
 
 The cluster step of a brought AKS cluster can run without reading the cluster.
 An install moving from 5.2.3 plans no resource changes in any unit. The infra
-unit shows one changed output line, below.
+unit shows one changed output line, and an app unit with an empty cluster
+endpoint a warning, below.
 
 ### Added
 - `compositions/azure-cluster`: `cluster_details`, for a deployer that may not
@@ -24,32 +25,38 @@ unit shows one changed output line, below.
   then the cluster owner's. The default, `null`, reads the cluster as before.
 
 ### Changed
-- `compositions/app`: stops on an empty `cluster.endpoint`. Before, the
-  Kubernetes and Helm providers then had no cluster, or took one from the
-  host's environment (`KUBE_HOST`, `KUBE_CONFIG_PATH`). It is empty in the
-  `cluster` output of `compositions/azure` for a brought cluster, and of
-  `compositions/azure-cluster` with only an issuer in `cluster_details`.
 - `compositions/azure`: the Cluster User Role line of
   `required_cluster_owner_actions` says the role is not needed when the
   cluster step gets `cluster_details`.
 - `README.md`, `docs` and `examples`: infra 5.3.0.
 - `examples/azure/split/cluster`, `split-istio/cluster` and
-  `split-public/cluster`: `cluster_details`, commented out.
+  `split-public/cluster`: a comment pointing to `cluster_details`.
 - `docs/azure-two-subscriptions-public-runbook.md`: step 10 without the
-  Cluster User Role.
+  Cluster User Role, and a kubeconfig for kubectl built from the cluster's API
+  endpoint and CA certificate, for a deployer without the role.
 - `docs/azure-two-subscriptions.md`, `docs/azure-two-subscriptions-public.md`,
   `docs/terraform-enterprise.md` and `docs/azure-subscription-options.md`: the
   Cluster User Role can be replaced by the cluster's OIDC issuer, with its API
-  endpoint and CA certificate when Terraform installs the chart.
+  endpoint and CA certificate when Terraform installs the chart or when the
+  deployer runs kubectl.
+
+### Deprecated
+- `compositions/app`: an empty `cluster.endpoint` warns at plan, and infra
+  6.0.0 will stop on it. The Kubernetes and Helm providers then have no
+  cluster, or take one from the host's environment (`KUBE_HOST`,
+  `KUBE_CONFIG_PATH`). It is empty in the `cluster` output of
+  `compositions/azure` for a brought cluster, and of
+  `compositions/azure-cluster` with only an issuer in `cluster_details`.
 
 ### Upgrading from 5.2.3
 - Nothing to do for an install wired as in the examples. The infra unit's
   plan shows the new Cluster User Role line under "Changes to Outputs", and no
   resource change.
 - An app unit that gets the `cluster` output of `compositions/azure` for a
-  brought cluster now stops at plan on the empty endpoint. Its providers took
+  brought cluster now warns at plan on the empty endpoint. Its providers take
   the cluster from the host's environment. Pass the `cluster` output of
-  `compositions/azure-cluster` instead, as the `split` examples do.
+  `compositions/azure-cluster` instead, as the `split` examples do, before
+  infra 6.0.0, which stops on it.
 - To move a cluster step to `cluster_details`, set `oidc_issuer_url` to the
   issuer it trusts now (`terragrunt output oidc_issuer_url` in the cluster
   folder), and `endpoint` and `ca_certificate` to the `cluster` output's when

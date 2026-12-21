@@ -1004,7 +1004,11 @@ name and the subject. Each subject is
    `cluster` and `federation`.
 2. In the cluster workspace, open **Variables**, and add two variables of the
    category **Terraform**, `cluster` and `federation`, with **HCL** ticked. The
-   values are the ones from item 1.
+   values are the ones from item 1. When the workspace identity may not read
+   the cluster, add a third, `cluster_details`, with **HCL** ticked, and the
+   values the cluster owner sent:
+   `{ oidc_issuer_url = "...", endpoint = "...", ca_certificate = "..." }`.
+   Without it the run reads the cluster and fails with `AuthorizationFailed`.
 3. Click **Actions**, then **Start new run**. Read the plan, then click
    **Confirm & Apply**.
 4. Open the **Outputs** tab of the cluster workspace. `federated_credentials`

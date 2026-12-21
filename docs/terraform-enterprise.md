@@ -307,17 +307,22 @@ None of the outputs holds a secret.
 
 With a brought cluster (`existing_aks_cluster_id`), make a second workspace on
 `compositions/azure-cluster`, the same way as Steps 6 to 10. Set its `cluster`
-and `federation` variables (HCL) to the outputs of the same names above. Its
-identity needs Azure Kubernetes Service Cluster User Role on the cluster, which
-the `required_cluster_owner_actions` output lists for the cluster owner. When
-that identity is the same as this workspace's, it can already write the
-federated credentials. Without the role, set the `cluster_details` variable of
-the second workspace to the cluster's OIDC issuer, and to its API endpoint and
-CA certificate if Terraform installs the chart; the run then does not read the
-cluster. The run reads the cluster, or takes `cluster_details`, makes one
-federated credential per chart service account, and outputs `cluster` with the
-endpoint and CA certificate. Run it before installing the chart: without the credentials the
-chart's pods cannot sign in to Key Vault.
+and `federation` variables (HCL) to the outputs of the same names above. The
+second workspace's identity writes the federated credentials, which this
+workspace's identity can already do, so the two can be the same identity.
+
+The second workspace also reads the cluster, which needs Azure Kubernetes
+Service Cluster User Role on the cluster. The `required_cluster_owner_actions`
+output lists the role for the cluster owner. When the owner does not give the
+role, add a `cluster_details` variable (HCL) instead, with the cluster's OIDC
+issuer, and with its API endpoint and CA certificate if Terraform installs the
+chart. The run then does not read the cluster.
+
+The run makes one federated credential per chart service account, and outputs
+`cluster`. Its endpoint and CA certificate are the ones read from the cluster,
+or the ones in `cluster_details`, which are empty when it has only the issuer.
+Run it before installing the chart: without the credentials the chart's pods
+cannot sign in to Key Vault.
 
 ### Step 12: Install the chart
 
@@ -368,5 +373,6 @@ owner grants it.
 
 With a brought cluster, the infra workspace needs no right on the cluster or its
 subscription. The cluster workspace needs Azure Kubernetes Service Cluster User
-Role on the cluster, and write on the federated credentials of the three
-workload identities, which the infra workspace's identity has.
+Role on the cluster, unless it has the `cluster_details` variable, and write on
+the federated credentials of the three workload identities, which the infra
+workspace's identity has.

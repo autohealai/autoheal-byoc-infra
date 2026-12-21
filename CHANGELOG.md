@@ -18,31 +18,38 @@ unit shows one changed output line, below.
   subscription and needs no Azure Kubernetes Service Cluster User Role. It
   stops on an issuer that is not `https://` with a `/` at the end, and on an
   endpoint without a CA certificate or the other way round. It warns when the
-  issuer names a tenant other than the deployer's. The issuer is not checked
-  against the cluster. The cluster checks (OIDC issuer on, Key Vault secrets
-  provider add-on) are then the cluster owner's. The default, `null`, reads the
-  cluster as before.
-- `compositions/app`: stops on an empty `cluster.endpoint`, which before left
-  the Kubernetes and Helm providers without a cluster, or with one from the
-  host's environment. It is empty in the `cluster` output of
-  `compositions/azure` for a brought cluster, and of `compositions/azure-cluster`
-  with only an issuer in `cluster_details`.
+  issuer names a tenant other than the deployer's, or than `tenant_id` when the
+  cluster is in another tenant. The issuer is not checked against the cluster.
+  The cluster checks (OIDC issuer on, Key Vault secrets provider add-on) are
+  then the cluster owner's. The default, `null`, reads the cluster as before.
 
 ### Changed
+- `compositions/app`: stops on an empty `cluster.endpoint`. Before, the
+  Kubernetes and Helm providers then had no cluster, or took one from the
+  host's environment (`KUBE_HOST`, `KUBE_CONFIG_PATH`). It is empty in the
+  `cluster` output of `compositions/azure` for a brought cluster, and of
+  `compositions/azure-cluster` with only an issuer in `cluster_details`.
 - `compositions/azure`: the Cluster User Role line of
   `required_cluster_owner_actions` says the role is not needed when the
   cluster step gets `cluster_details`.
 - `README.md`, `docs` and `examples`: infra 5.3.0.
-- `examples/azure/split-public/cluster`: `cluster_details`, commented out.
+- `examples/azure/split/cluster`, `split-istio/cluster` and
+  `split-public/cluster`: `cluster_details`, commented out.
 - `docs/azure-two-subscriptions-public-runbook.md`: step 10 without the
   Cluster User Role.
 - `docs/azure-two-subscriptions.md`, `docs/azure-two-subscriptions-public.md`,
   `docs/terraform-enterprise.md` and `docs/azure-subscription-options.md`: the
-  Cluster User Role can be replaced by the cluster's OIDC issuer.
+  Cluster User Role can be replaced by the cluster's OIDC issuer, with its API
+  endpoint and CA certificate when Terraform installs the chart.
 
 ### Upgrading from 5.2.3
-- Nothing to do. The infra unit's plan shows the new Cluster User Role line
-  under "Changes to Outputs", and no resource change.
+- Nothing to do for an install wired as in the examples. The infra unit's
+  plan shows the new Cluster User Role line under "Changes to Outputs", and no
+  resource change.
+- An app unit that gets the `cluster` output of `compositions/azure` for a
+  brought cluster now stops at plan on the empty endpoint. Its providers took
+  the cluster from the host's environment. Pass the `cluster` output of
+  `compositions/azure-cluster` instead, as the `split` examples do.
 - To move a cluster step to `cluster_details`, set `oidc_issuer_url` to the
   issuer it trusts now (`terragrunt output oidc_issuer_url` in the cluster
   folder), and `endpoint` and `ca_certificate` to the `cluster` output's when

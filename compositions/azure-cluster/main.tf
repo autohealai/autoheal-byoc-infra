@@ -7,7 +7,7 @@
 #     cluster_details when whoever runs it may not read the cluster;
 #   - checks that the OIDC issuer is on, and warns when the Key Vault secrets
 #     provider add-on is off (only when it reads the cluster), or warns when a
-#     given issuer is in another tenant;
+#     given issuer is not in the expected tenant;
 #   - federates each Autoheal identity to the chart's service accounts through
 #     that issuer, so pods get Entra tokens with no stored credential;
 #   - outputs the cluster connection details for compositions/app.
@@ -38,7 +38,13 @@ locals {
 
   # The tenant in an issuer of the form https://<region>.oic.prod-aks.azure.com/<tenant>/<id>/.
   # Empty for the older form https://oidc.prod-aks.azure.com/<id>/, which has none.
-  issuer_tenant = lower(try(regex("^https://[^/]+\\.oic\\.prod-aks\\.azure\\.[^/]+/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/[^/]+/$", local.oidc_issuer_url)[0], ""))
+  issuer_tenant = lower(try(regex("(?i)^https://[^/]+\\.oic\\.prod-aks\\.azure\\.[^/]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/[^/]+/$", local.oidc_issuer_url)[0], ""))
+
+  # The tenant a given issuer should be in: cluster_details.tenant_id when the
+  # cluster is in another tenant, else the deployer's. Empty when the cluster is
+  # read.
+  deployer_tenant = lower(try(data.azurerm_client_config.current[0].tenant_id, ""))
+  expected_tenant = local.read_cluster ? "" : (var.cluster_details.tenant_id != "" ? lower(var.cluster_details.tenant_id) : local.deployer_tenant)
 
   # One credential per identity and service account. The name matches the one
   # compositions/azure gives a cluster it creates, and the one infra 3.x gave a
@@ -85,13 +91,14 @@ resource "terraform_data" "cluster_guard" {
 }
 
 # A given issuer is not checked against the cluster, which is not read. Its
-# tenant is compared with the deployer's, which catches an issuer copied from a
-# cluster of another tenant. That is a warning, not a stop: a cluster in another
-# tenant works, since the chart signs its pods in to the identities' tenant.
+# tenant is compared with the expected one, which catches an issuer copied from
+# a cluster of another tenant. That is a warning, not a stop. A cluster in
+# another tenant works, since the chart signs its pods in to the identities'
+# tenant: cluster_details.tenant_id names that tenant, and the warning goes.
 check "issuer_tenant" {
   assert {
-    condition     = local.read_cluster || local.issuer_tenant == "" || local.issuer_tenant == lower(try(data.azurerm_client_config.current[0].tenant_id, ""))
-    error_message = "cluster_details.oidc_issuer_url is in tenant ${local.issuer_tenant}, but the deployer signs in to tenant ${try(data.azurerm_client_config.current[0].tenant_id, "")}. If the cluster is in that other tenant, ignore this. Otherwise copy the issuer of ${var.cluster.name} again: az aks show --resource-group ${var.cluster.resource_group} --name ${var.cluster.name} --query oidcIssuerProfile.issuerUrl --output tsv."
+    condition     = local.read_cluster || local.issuer_tenant == "" || local.issuer_tenant == local.expected_tenant
+    error_message = "cluster_details.oidc_issuer_url is in tenant ${local.issuer_tenant}, not in ${local.expected_tenant}, the ${try(var.cluster_details.tenant_id, "") != "" ? "tenant in cluster_details.tenant_id" : "deployer's tenant"}. If the cluster is in tenant ${local.issuer_tenant}, set cluster_details.tenant_id to it. Otherwise copy the issuer of ${var.cluster.name} again: az aks show --resource-group ${var.cluster.resource_group} --name ${var.cluster.name} --query oidcIssuerProfile.issuerUrl --output tsv."
   }
 }
 

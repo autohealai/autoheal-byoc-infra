@@ -317,6 +317,48 @@ run "issuer_of_another_tenant_warns" {
   }
 }
 
+run "issuer_of_another_tenant_with_its_tenant_id_does_not_warn" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/55555555-5555-5555-5555-555555555555/44444444-4444-4444-4444-444444444444/"
+      tenant_id       = "55555555-5555-5555-5555-555555555555"
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_federated_identity_credential.this) == 4
+    error_message = "A cluster in the tenant named in tenant_id plans the credentials without a warning."
+  }
+}
+
+run "issuer_not_in_the_given_tenant_id_warns" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/55555555-5555-5555-5555-555555555555/44444444-4444-4444-4444-444444444444/"
+      tenant_id       = "66666666-6666-6666-6666-666666666666"
+    }
+  }
+
+  expect_failures = [check.issuer_tenant]
+}
+
+run "tenant_id_not_a_guid_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/55555555-5555-5555-5555-555555555555/44444444-4444-4444-4444-444444444444/"
+      tenant_id       = "acme.onmicrosoft.com"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
 run "issuer_without_trailing_slash_is_rejected" {
   command = plan
 
@@ -390,6 +432,19 @@ run "endpoint_without_ca_certificate_is_rejected" {
     cluster_details = {
       oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
       endpoint        = "https://acme-aks.hcp.eastus2.azmk8s.io:443"
+    }
+  }
+
+  expect_failures = [var.cluster_details]
+}
+
+run "ca_certificate_without_endpoint_is_rejected" {
+  command = plan
+
+  variables {
+    cluster_details = {
+      oidc_issuer_url = "https://eastus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/44444444-4444-4444-4444-444444444444/"
+      ca_certificate  = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=="
     }
   }
 

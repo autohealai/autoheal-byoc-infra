@@ -30,7 +30,7 @@ child resources of the identities, in the data subscription.
 |-------|----------|
 | `cluster` | The `cluster` output of `compositions/azure`. Only `name`, `resource_group` and `subscription_id` are read. |
 | `federation` | The `federation` output of `compositions/azure`: the data subscription, and per identity its resource ID and the service accounts it trusts. It is null for a cluster `compositions/azure` created, and the plan stops. |
-| `cluster_details` | Default `null`: the cluster is read. Set it when the deployer may not read the cluster (below): `oidc_issuer_url`, and `endpoint` with `ca_certificate` when `compositions/app` installs the chart. |
+| `cluster_details` | Default `null`: the cluster is read. Set it when the deployer may not read the cluster (below): `oidc_issuer_url`, and `endpoint` with `ca_certificate` when `compositions/app` installs the chart. `tenant_id` only for a cluster in another tenant. |
 | `import_federated_credentials` | Default `false`. Set `true` for one apply when upgrading from 3.x without a sign-in gap (below). |
 
 ## Outputs
@@ -125,13 +125,19 @@ The composition then:
 - stops when the issuer is not `https://...` with a `/` at the end, as
   `az aks show` prints it, or when only one of `endpoint` and `ca_certificate`
   is given;
-- warns when the issuer names a tenant other than the deployer's. A cluster in
-  another tenant works, since the chart signs its pods in to the identities'
-  tenant; otherwise the issuer was copied from the wrong cluster.
+- warns when the issuer names a tenant other than the deployer's: the issuer
+  was likely copied from the wrong cluster. A cluster in another tenant works,
+  since the chart signs its pods in to the identities' tenant. For such a
+  cluster set `tenant_id` in `cluster_details` to the cluster's tenant: the plan
+  then compares the issuer with it, and warns only when they differ.
 
-The issuer is not checked against `cluster`: an issuer copied from another
-cluster of the same tenant, dev for prod say, passes the plan, and the pods
-fail to sign in. Copy it with the command above, for the cluster in `cluster`.
+The issuer is not checked against `cluster` or against `endpoint`: that needs a
+read of the cluster, which is what `cluster_details` avoids. An issuer copied
+from another cluster of the same tenant, dev for prod say, passes the plan, and
+the pods fail to sign in to Key Vault with `AADSTS70021: No matching federated
+identity record found`. So the owner runs both commands above for the same
+`--resource-group` and `--name`, the cluster in `cluster`. If the pods fail that
+way, ask the owner for the issuer again, set it, and apply this step again.
 When you move an install that reads the cluster to `cluster_details`, the plan
 must show no change to the federated credentials; a change to their `issuer`
 means the issuer is not the one the pods use now, so do not apply.
@@ -187,7 +193,9 @@ issuer (stops), a cluster without the CSI add-on (warns), a null `federation`
 and a malformed identity ID (both stop). With `cluster_details`: the cluster
 is not read or checked, the credentials trust the given issuer, the `cluster`
 output carries the given endpoint and CA certificate, an issuer of the older
-form without a tenant is taken, an issuer of another tenant warns, and an
+form without a tenant is taken, an issuer of another tenant warns unless
+`tenant_id` names that tenant, an issuer not in `tenant_id` warns, and an
 issuer without `https://` or the final `/`, an endpoint without `https://` or
-with a bad port, a CA certificate not in base64, and an endpoint without a CA
-certificate stop. They pass on Terraform 1.9 and OpenTofu 1.11.
+with a bad port, a CA certificate not in base64, an endpoint without a CA
+certificate or the other way round, and a `tenant_id` that is not a GUID
+stop. They pass on Terraform 1.9 and OpenTofu 1.11.
